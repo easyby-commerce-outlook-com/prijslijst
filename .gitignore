@@ -4,9 +4,11 @@ prijslijsten/*
 rapporten/*
 !rapporten/.gitkeep
 .cache/
-volumes.csv
+instellingen.json
+gegevens/
 __pycache__/
 *.pyc
 .venv/
 dist/
 build/
+regels.vorige.yaml

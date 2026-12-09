@@ -78,6 +78,46 @@ def test_vergelijking_vlaggen():
     assert not res.nieuwe and not res.vervallen
 
 
+def test_margebestand_en_marge_alarm(tmp=None):
+    import tempfile
+    from prijscheck.marge import laad_tabel, marge_check
+    with tempfile.TemporaryDirectory() as td:
+        f = Path(td) / "marge.csv"
+        f.write_text("Artikelnummer;Verkoop\n3000001;600,00\n3000002;1.100,00\n4000001;abc\n", encoding="utf-8")
+        t = laad_tabel(f)
+    assert t == {"3000001": 600.0, "3000002": 1100.0}
+    oud = lijst(["3000001 TOTAL CARTER EP 220 VAT 208 L € 500,00 100 liter",
+                 "3000002 TOTAL CARTER EP 220 CAN 20 L € 520,00 100 liter"])
+    nieuw = lijst(["3000001 TOTAL CARTER EP 220 VAT 208 L € 620,00 100 liter",
+                   "3000002 TOTAL CARTER EP 220 CAN 20 L € 520,00 100 liter"], datum="2-12-2026", naam="b.pdf")
+    m = marge_check(vergelijk(oud, nieuw, R), t, "inkoop", 15.0)
+    st = {r.artikelnummer: r.status for r in m["regels"]}
+    assert st["3000001"] == "NEGATIEF"        # inkoop 620 > verkoop 600
+    assert st["3000002"] == "OK"
+    # Guardrail: verkoopprijs per liter i.p.v. per 100 liter -> overgeslagen, niet als 'negatief'
+    m2 = marge_check(vergelijk(oud, nieuw, R), {"3000001": 6.0}, "inkoop", 15.0)
+    assert not m2["regels"] and len(m2["verdacht"]) == 1
+
+
+def test_stoplicht():
+    from prijscheck.rapport import beoordeel
+    basis = ["5000001 TOTAL AZOLLA ZS 46 VAT 208 L € 400,00 100 liter"]
+    oud = lijst(basis)
+    gelijk = lijst(basis, datum="2-12-2026", naam="b.pdf")
+    assert beoordeel(vergelijk(oud, gelijk, R), R)[0] == "groen"
+    sprong = lijst([basis[0].replace("400,00", "500,00")], datum="2-12-2026", naam="b.pdf")
+    assert beoordeel(vergelijk(oud, sprong, R), R)[0] == "rood"
+
+
+def test_instellingen_kapot_bestand():
+    import tempfile
+    from prijscheck.instellingen import laad, STANDAARD
+    with tempfile.TemporaryDirectory() as td:
+        f = Path(td) / "i.json"
+        f.write_text("{kapot", encoding="utf-8")
+        assert laad(f) == STANDAARD
+
+
 if __name__ == "__main__":
     for naam, f in list(globals().items()):
         if naam.startswith("test_"):

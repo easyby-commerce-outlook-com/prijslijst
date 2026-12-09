@@ -6,8 +6,44 @@
 2. **Niets verdwijnt stilletjes.** Een regel die niet gelezen kan worden, wordt gemeld. Bij te veel fouten stopt het programma in plaats van een half rapport te maken.
 3. **Licht en lokaal.** 3 pakketten (`pypdfium2`, `PyYAML`, `openpyxl`), geen server en geen database. Het rapport is één HTML-bestand dat offline werkt.
 4. **Versiebeheer voor regels, niet voor data.** Prijslijsten en rapporten staan in `.gitignore`.
+5. **De mens keurt goed.** Het script beoordeelt (stoplicht), maar een lijst wordt pas de nieuwe vergelijkingslijst na *Goedkeuren*. Dit is bewust een kleine stap vanaf het huidige handmatige controleren, geen sprong naar volledig automatisch.
+6. **Simpel voor de gebruiker.** Eén scherm, slepen, stoplicht, twee knoppen. Alles wat technisch is (regels, drempels) zit achter de schermen bij de beheerder.
 
 ## 2. Opbouw
+
+### Gebruikersflow (app)
+
+```
+ mail met PDF ──► opslaan ──► [Prijscheck-venster]
+                                 │ 1. vorige goedgekeurde lijst (staat er al)
+                                 │ 2. nieuwe PDF slepen / kiezen
+                                 ▼
+                         inlezen + validatie ──✕──► duidelijke foutmelding, niets opgeslagen
+                                 │
+                         vergelijken + vlaggen (+ marge / impact als aangezet)
+                                 ▼
+                       STOPLICHT + punten in gewone taal + details
+                                 │
+                 ┌───────────────┴───────────────┐
+            ✓ Goedkeuren                    ✕ Afkeuren
+     lijst → prijslijsten/ (archief)     bestand weg, niets verandert
+     = nieuwe vergelijkingslijst
+                 └──────── logboek.csv (wie, wanneer, stoplicht) ────────┘
+```
+
+Techniek van het venster: een mini-webserver uit de standaardbibliotheek van
+Python, die **alleen op deze pc** luistert (127.0.0.1) en de browser opent.
+Waarom deze keuze en geen Windows-programma (Tkinter/Qt):
+- Slepen en neerzetten werkt in elke browser zonder extra onderdelen.
+- Het rapport is al HTML, dus resultaatscherm, afdrukken en export zijn hetzelfde.
+- Er zijn geen extra pakketten nodig, dus de exe blijft klein en overal hetzelfde.
+
+Beveiliging: alleen bereikbaar vanaf de eigen pc. Elke actie vraagt een geheim
+token dat per start wordt aangemaakt, zodat andere websites niets kunnen uploaden of
+goedkeuren. Bestandsnamen worden opgeschoond. Uploads moeten een echte PDF zijn
+(controle op `%PDF`) en maximaal 50 MB.
+
+### Modules
 
 ```
 PDF ──► parser ──► validatie ──► vergelijk ──► vlaggen ──► rapport (HTML + Excel)
@@ -23,7 +59,11 @@ PDF's in map ──► (cache) ──► trend ──► index per categorie + v
 | `regels.py` | regels laden/valideren, categorie, familie, productsleutel |
 | `vergelijk.py` | koppelen, klassen, vlaggen, anomalieën, samenvattingen, beslislog |
 | `trend.py` | reeksen per artikel, gekoppelde index per categorie |
-| `rapport.py` | HTML-rapport + Excel |
+| `rapport.py` | stoplicht (`beoordeel`), HTML-rapport, Excel |
+| `marge.py` | optioneel marge-alarm + lezer voor Excel/CSV (kolom A/B) |
+| `app.py` | het venster: slepen, resultaat, goedkeuren/afkeuren, instellingen, geschiedenis, trend |
+| `instellingen.py` | aan/uit-vinkjes van de klant (lokaal, niet in git) |
+| `paden.py` | alle mappen; bij de exe staat alles naast de exe |
 
 ## 3. Waar welke keuze wordt gemaakt, en waarom
 
@@ -55,6 +95,21 @@ PDF's in map ──► (cache) ──► trend ──► index per categorie + v
 | Productsleutel normaliseert `10W-40` = `10W40` en negeert verpakkingswoorden in de naam | Anders worden varianten van hetzelfde product niet als één product herkend. |
 | Categorie via trefwoorden, eerste match wint, anders `Overig` + melding | Een nieuwe productlijn komt in het rapport en kan dan in `regels.yaml` worden toegevoegd. Het script verzint geen categorie. |
 
+### Stoplicht en app (`rapport.py → beoordeel`, `app.py`, `regels.yaml → beoordeling`)
+
+| Keuze | Waarom |
+|---|---|
+| Elk signaal heeft een vaste kleur in `regels.yaml` (rood: onmogelijke prijs, ≥15%, negatieve marge; oranje: de rest) | Het stoplicht is een regel en geen gevoel. Een signaal verplaatsen van oranje naar rood is één regel in de yaml. |
+| Goedkeuren bij **rood** vraagt een extra bevestiging | De mens houdt de laatste beslissing, maar kan rood niet per ongeluk wegklikken. |
+| Nieuwe lijst met **dezelfde of een oudere datum** dan de huidige → geweigerd | Voorkomt dubbel controleren of per ongeluk terug in de tijd gaan. |
+| Maar één lijst tegelijk in behandeling (`_te_controleren/`) | Overzichtelijk: wat er staat, wacht op een beslissing. Na herstart zie je hem terug op het startscherm. |
+| Logboek met gebruiker, actie en stoplicht | Aantoonbaar wie wat heeft goedgekeurd. Vervangt het "paraafje" van de handmatige controle. |
+| Marge- en volumebestand: **vaste kolommen** (A = artikelnummer, B = waarde) | Kolomnamen raden is foutgevoelig. Vaste posities zijn uit te leggen in één zin. |
+| Marge: factor > 3 tussen inkoop en verkoop → overgeslagen en gemeld | Vrijwel zeker een eenheidsfout (per liter tegenover per 100 liter). Anders zou de lijst vol staan met valse "negatieve marges". |
+| Bestand toevoegen in Instellingen zet de functie meteen aan | Minder stappen voor de gebruiker. |
+| Kapot `instellingen.json` → standaardwaarden | Het programma start altijd. |
+| Programma stopt vanzelf 3 minuten nadat de browser dicht is | Geen vergeten processen op de achtergrond. Opnieuw dubbelklikken start hem weer. Draait hij al, dan opent alleen de browser. |
+
 ### Trend (`trend.py`, `regels.yaml → trend`)
 
 | Keuze | Waarom |
@@ -63,17 +118,23 @@ PDF's in map ──► (cache) ──► trend ──► index per categorie + v
 | Index = **gekoppeld gemiddelde zonder uitschieters** (≥ controleren-grens) | Eerst met mediaan geprobeerd. Maar per maand wijzigt vaak maar een fractie van de prijzen (nov→dec: 4 van 800), dan is de mediaan altijd 0 en blijft de index plat. Uitschieters eruit, zodat één prijsfout de index niet verstoort. Instelbaar. |
 | Alleen artikelen die in beide opeenvolgende lijsten staan | Nieuwe en vervallen artikelen vertekenen de index anders. |
 
-## 4. Versiebeheer op afstand – mogelijkheden
+## 4. Versiebeheer op afstand
 
-| Optie | Hoe | Voor wie | Advies |
-|---|---|---|---|
-| **A. GitHub/GitLab private repo + `Bijwerken.bat`** | Code en regels in een repo. Medewerkers doen *Bijwerken* (`git pull`). CI draait bij elke wijziging de tests. | 1-10 gebruikers, iemand die af en toe een regel aanpast | ✅ **Aanbevolen.** Gratis, volledige historie ("wie wijzigde de drempel, wanneer, waarom"), wijzigingen via web-editor mogelijk. |
-| B. Repo + losse `.exe` (GitHub Actions) | Bij een versietag bouwt GitHub `prijscheck.exe`. Gebruikers hoeven geen Python te hebben; `regels.yaml` staat naast de exe. | Gebruikers zonder Python | Goed als vervolgstap. Staat al klaar in `.github/workflows/ci.yml`. |
-| C. Regels centraal ophalen bij opstarten | Programma downloadt bij start `regels.yaml` van een vaste URL (repo/SharePoint). | Als iedereen altijd exact dezelfde regels moet hebben | Kan later. Nadeel: afhankelijk van internet, en het moet terugvallen op de lokale kopie. |
-| D. OneDrive/SharePoint-map met versiegeschiedenis | Map synchroniseren, versiegeschiedenis van Microsoft 365 gebruiken. | Geen technische kennis aanwezig | Werkt, maar zonder tests, zonder reden per wijziging en met risico op sync-conflicten. |
+Er zijn twee soorten wijzigingen met elk een eigen route:
 
-**Advies:** begin met A (private GitHub-repo). Wie regels wijzigt doet dat via
-een pull request, CI draait de tests, en na de merge doet iedereen *Bijwerken*.
+| Wat | Waar | Hoe het bij de klant komt |
+|---|---|---|
+| **Regels** (drempels, verpakkingen, categorieën, stoplichtkleuren) | `regels.yaml` in onze GitHub-repository | Automatisch bij het opstarten via *Instellingen → Beheer → Adres centrale regels*. Guardrails: alleen https; het bestand moet als geldige regels laden **en** de huidige goedgekeurde prijslijst foutloos lezen. Anders blijven de lokale regels werken (backup in `regels.vorige.yaml`). Elke update staat in het logboek. |
+| **Code** (nieuwe functies, schermen) | Deze repository | Versietag → GitHub Actions draait de tests en bouwt `Prijscheck.exe` → exe vervangen bij de klant. |
+| **Data** (PDF's, rapporten, marge, volumes, instellingen) | Alleen lokaal bij de klant | Nooit in versiebeheer. |
+
+Waar staat het centrale `regels.yaml`?
+- Een **openbare** GitHub-repository of gist met alleen `regels.yaml` (bevat geen prijzen, alleen drempels en productlijnnamen). Dit is het eenvoudigst.
+- Of een privé-repository met een *raw*-link via een token of SharePoint-link. Dat is veiliger, maar je moet het token beheren.
+
+Andere opties die zijn afgewogen: medewerkers zelf `git pull` laten doen (te technisch
+voor de gebruikers) en OneDrive-map met versiegeschiedenis (geen tests en geen reden per
+wijziging). Die blijven bruikbaar voor beheerders.
 
 ## 5. AI: waar wel en niet?
 
@@ -94,24 +155,28 @@ AI is wel zinvol als **adviseur aan de rand**, met de regels als controle:
 Een AI-beslissing komt dus nooit direct in een prijs terecht. AI stelt voor,
 het script valideert, een mens keurt goed.
 
-## 6. Workflow: verder kijken? Ja, daar zit de echte winst
+## 6. Workflow: in fases van handmatig naar automatisch
 
-Het programma lost de *analyse* op. De tijdwinst zit in wat ervoor en erna gebeurt:
+| Fase | Wat de medewerker doet | Wat automatisch gaat | Status |
+|---|---|---|---|
+| **0. Nu** | Prijslijst regel voor regel nalopen | – | huidige situatie |
+| **1. Slepen** | PDF opslaan, in Prijscheck slepen, stoplicht lezen, goedkeuren | Inlezen, vergelijken, controleren, archiveren, logboek | ✅ gebouwd |
+| **2. Extra inzicht** | Vinkje aan in Instellingen | Marge-alarm, trend, €-impact | ✅ gebouwd, staat uit |
+| **3. Map-bewaking** | Alleen beoordelen en goedkeuren | Outlook-regel / Power Automate zet PDF-bijlagen van de leverancier in `_te_controleren`. Prijscheck toont "er wacht een lijst" | volgende stap (klein) |
+| **4. Doorzetten** | Goedkeuren | Na goedkeuring prijzen klaarzetten voor import in het ERP, plus een melding naar verkoop | na keuze ERP |
+| **5. Automatisch bij groen** | Alleen rood/oranje bekijken | Groen = automatisch goedgekeurd | pas als er vertrouwen is (bijv. na 6 maanden zonder gemiste fouten) |
 
-1. **Binnenkomst:** prijslijst komt per e-mail binnen. Een Power Automate-regel (Outlook/M365) of Outlook-regel slaat de bijlage automatisch op in `prijslijsten/`.
-2. **Draaien:** Windows Taakplanner start dagelijks `python -m prijscheck --niet-openen`. Is er een nieuwe lijst, dan komt er een rapport.
-3. **Signaleren:** rapport naar Teams-kanaal of mail naar inkoop. Bij `CONTROLEREN` of `ongeldige prijs`: eerst navragen bij de leverancier.
-4. **Doorvertalen naar verkoop:** met `volumes.csv` (export uit ERP) zie je de €-impact. Logische vervolgstap: **eigen verkoopprijzen naast de inkoopprijzen** → marge-alarm per artikel en een lijst "verkoopprijzen aan te passen per datum X".
-5. **Klantcommunicatie:** welke klanten kopen artikelen die stijgen? Dat vraagt een koppeling met de orderhistorie, en daar komt AI-tekstgeneratie voor klantbrieven in beeld.
-6. **Onderhandeling:** de trend en de anomalieën (bijvoorbeeld een can die goedkoper is dan een vat) als onderbouwing in het leveranciersgesprek.
+Het verschil tussen de fases zit bewust in **wie goedkeurt**, niet in de controle zelf.
+De regels zijn vanaf dag 1 hetzelfde. Zo bouw je vertrouwen op voordat je stappen automatiseert.
 
-**Open vragen om de volgende stap te bepalen:**
-
-- Is Van Gelder jullie **leverancier** (inkooplijst) of is dit jullie **eigen verkooplijst**? Dat bepaalt of de marge-check of de klantimpact het eerst komt.
-- Zijn er meer leveranciers, met andere formats?
-- Welk ERP of boekhoudpakket? Daar komen volumes en verkoopprijzen vandaan.
+**Open vragen voor fase 3-4:**
+- Komt de prijslijst altijd van hetzelfde mailadres en in hetzelfde formaat?
+- Welk ERP of boekhoudpakket gebruikt Van Gelder? Daar komen ook de margegegevens vandaan.
+- Wie mag goedkeuren? Eén persoon, of een vier-ogen-principe bij rood?
 
 ## 7. Bevindingen in de aangeleverde lijsten (1-11 → 2-12-2026)
+
+Stoplicht: **rood**. Dit is wat een medewerker nu bovenaan het scherm ziet:
 
 - 800 artikelen vergeleken: **3 gestegen, 1 gedaald**, 796 gelijk. 122 nieuw (vooral ELF-assortiment), 1 vervallen.
 - ⚠ `1215706 TOTAL CAPRANO TDK 15W40 VAT 208 L`: €501 → €767 (**+53%**), terwijl de 20 L-can €539 kost. Waarschijnlijk een fout.

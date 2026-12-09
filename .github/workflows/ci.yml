@@ -23,6 +23,6 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: pip install -r requirements.txt pyinstaller
-      - run: pyinstaller --onefile --name prijscheck start.py
+      - run: pyinstaller --onefile --noconsole --name Prijscheck --add-data "regels.yaml;." start.py
       - uses: actions/upload-artifact@v4
-        with: {name: prijscheck-windows, path: dist/prijscheck.exe}
+        with: {name: prijscheck-windows, path: dist/Prijscheck.exe}

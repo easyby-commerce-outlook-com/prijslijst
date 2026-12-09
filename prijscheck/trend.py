@@ -102,7 +102,7 @@ def spark(prijzen: list) -> str:
             f'<polyline points="{pts}" style="fill:none;stroke:var(--s1)" stroke-width="1.5"/></svg>')
 
 
-def html_trend(t: dict, uit: Path, zoek: str | None = None) -> Path:
+def trend_body(t: dict, zoek: str | None = None) -> tuple[str, str]:
     n = len(t["data"])
     rs = sorted(t["reeksen"].items(), key=lambda kv: -abs(kv[1]["totaal_pct"]))
     rijen = []
@@ -131,6 +131,10 @@ def html_trend(t: dict, uit: Path, zoek: str | None = None) -> Path:
 {tabel('art', ['Art.nr', 'Artikel', 'Verpakking', 'Categorie', 'Eerste#', 'Laatste#', 'Totaal %#', 'Wijzigingen#', 'Grootste stap#', 'Punten#', 'Verloop'], rijen)}
 <script type="application/json" id="d">{json.dumps({'data': t['data'], 'index': t['index']}).replace('</', '<\\/')}</script>
 """
-    js = GRAFIEK_JS % json.dumps(KLEUREN)
+    return body, GRAFIEK_JS % json.dumps(KLEUREN)
+
+
+def html_trend(t: dict, uit: Path, zoek: str | None = None) -> Path:
+    body, js = trend_body(t, zoek)
     uit.write_text(pagina("Trendanalyse", body, js), encoding="utf-8")
     return uit

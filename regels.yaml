@@ -129,9 +129,23 @@ trend:
   index_methode: gemiddelde_zonder_uitschieters
 
 # ---------------------------------------------------------------------
-# 6. OPTIONEEL: VOLUMES (impactberekening)
+# 6. OPTIONEEL: VOLUMES / MARGE
 # ---------------------------------------------------------------------
-# Leg een bestand volumes.csv naast het programma (artikelnummer;liters_per_jaar)
-# om de €-impact per jaar van de prijswijziging te berekenen.
-# Staat NIET in versiebeheer (.gitignore): het is bedrijfsdata.
-volumes_bestand: volumes.csv
+# Aan/uit en de bestanden zelf staan in het programma onder Instellingen
+# (lokaal, niet in versiebeheer: dat is bedrijfsdata van de klant).
+
+# ---------------------------------------------------------------------
+# 7. BEOORDELING (stoplicht bovenaan het rapport)
+# ---------------------------------------------------------------------
+# Het script kent het stoplicht toe; de gebruiker beslist daarna of de
+# lijst wordt goedgekeurd. Rood = eerst navragen bij leverancier.
+beoordeling:
+  rood: [ONGELDIGE_PRIJS, CONTROLEREN, MARGE_NEGATIEF]
+  oranje: [AFWIJKER, VERPAKKING_NIEUW, OMSCHRIJVING, VERNUMMERD, VERVALLEN, MARGE_LAAG, MARGE_GEDAALD]
+  # alles wat niet in rood/oranje staat telt niet mee voor het stoplicht
+
+# ---------------------------------------------------------------------
+# 8. MARGE-ALARM (alleen als aangezet in Instellingen)
+# ---------------------------------------------------------------------
+marge:
+  daling_pp: 2.0     # marge gedaald met >= 2 procentpunt door de nieuwe lijst

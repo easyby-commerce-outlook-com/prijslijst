@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 import html
-import json
-from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 
@@ -13,10 +11,10 @@ from openpyxl.utils import get_column_letter
 
 CSS = """
 .viz-root{color-scheme:light;--surface-1:#fff;--surface-2:#f6f6f4;--text-primary:#191919;--text-secondary:#666;
---grid:#e4e4e0;--up:#c0392b;--down:#257de0;--warn:#f2a600;--crit:#ec4647;
+--grid:#e4e4e0;--up:#c0392b;--down:#257de0;--warn:#d98c00;--crit:#d93b3c;--ok:#1e8a3a;
 --s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--s7:#6a4ce2;--s8:#ec4647}
 @media (prefers-color-scheme:dark){.viz-root{color-scheme:dark;--surface-1:#191919;--surface-2:#232323;--text-primary:#efefef;
---text-secondary:#9c9c9c;--grid:#333;--up:#eb6263;--down:#338ced;--warn:#d28e05;--crit:#eb6263;
+--text-secondary:#9c9c9c;--grid:#333;--up:#eb6263;--down:#338ced;--warn:#d28e05;--crit:#eb6263;--ok:#2ea44f;
 --s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--s7:#9887ef;--s8:#eb6263}}
 *{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,Segoe UI,Arial,sans-serif;background:var(--surface-1);color:var(--text-primary)}
 main{max-width:1200px;margin:0 auto;padding:24px}h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:32px 0 8px;border-bottom:1px solid var(--grid);padding-bottom:4px}
@@ -31,6 +29,12 @@ input[type=search]{padding:6px 10px;width:320px;max-width:100%;border:1px solid 
 .bar{display:inline-block;height:8px;border-radius:0 4px 4px 0;vertical-align:middle}.bar.neg{border-radius:4px 0 0 4px}
 details{margin:8px 0}summary{cursor:pointer;font-weight:600}.warnbox{border-left:4px solid var(--crit);background:var(--surface-2);padding:8px 12px;margin:8px 0}
 .scroll{max-height:520px;overflow:auto;border:1px solid var(--grid);border-radius:6px}
+.oordeel{display:flex;gap:16px;align-items:flex-start;border:2px solid;border-radius:12px;padding:16px 20px;margin:8px 0 12px}
+.licht{flex:none;width:52px;height:52px;border-radius:50%;color:#fff;font-size:28px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.oordeel-kop{font-size:20px;font-weight:700;margin:4px 0 6px}.punten{margin:0;padding-left:18px}.punten li{margin:3px 0}
+.flag.MNEGATIEF{border-color:var(--crit)}.flag.MLAAG,.flag.MGEDAALD{border-color:var(--warn)}
+details{border:1px solid var(--grid);border-radius:8px;padding:8px 12px}details[open] summary{margin-bottom:8px}
+@media print{details{border:none}.geenprint{display:none!important}}
 #tip{position:fixed;pointer-events:none;background:var(--surface-1);border:1px solid var(--grid);border-radius:6px;padding:6px 8px;font-size:12px;display:none;box-shadow:0 2px 8px #0002}
 """
 
@@ -64,9 +68,10 @@ def tabel(id_, kop, rijen, zoek=True) -> str:
     return f'{z}<div class="scroll"><table id="{id_}"><thead><tr>{th}</tr></thead><tbody>{"".join(rijen)}</tbody></table></div>'
 
 
-def mut_rij(m) -> str:
+def mut_rij(m, impact: bool = True) -> str:
     vl = "".join(f'<span class="flag {f}" title="{e("; ".join(m.toelichting))}">{f}</span>' for f in m.vlaggen)
-    imp = f'<td class="n" data-v="{m.impact}">{eur(m.impact)}</td>' if m.impact is not None else '<td class="n" data-v="0">–</td>'
+    imp = "" if not impact else (f'<td class="n" data-v="{m.impact}">{eur(m.impact)}</td>' if m.impact is not None
+                                 else '<td class="n" data-v="0">–</td>')
     return (f"<tr><td>{e(m.artikelnummer)}</td><td>{e(m.naam)}</td><td>{e(m.verpakking)}</td><td>{e(m.categorie)}</td>"
             f'<td class="n" data-v="{m.oud}">{eur(m.oud)}</td><td class="n" data-v="{m.nieuw}">{eur(m.nieuw)}</td>'
             f'<td class="n" data-v="{m.verschil}">{eur(m.verschil)}</td>{pct(m.pct)}{imp}<td>{vl}</td></tr>')
@@ -89,7 +94,70 @@ def groep_tabel(id_, data: dict, label: str) -> str:
     return tabel(id_, [label, "Artikelen#", "↑#", "↓#", "=#", "Mediaan#", "Gemiddeld#", "(balk: 5% = vol)", "Min#", "Max#"], rijen, zoek=False)
 
 
-def html_vergelijking(res, regels: dict, uit: Path) -> Path:
+def beoordeel(res, regels: dict, marge: dict | None = None) -> tuple[str, list[tuple[str, str]]]:
+    """Stoplicht + punten in gewone taal. Kleur per signaal uit regels.yaml -> beoordeling."""
+    b = regels.get("beoordeling", {"rood": [], "oranje": []})
+    k = regels["vergelijken"]["klassen"]["controleren"]
+    signalen: dict[str, str] = {}
+
+    def zet(code, aantal, enkel, meer):
+        if aantal:
+            signalen[code] = f"<b>{aantal}</b> " + (enkel if aantal == 1 else meer)
+
+    n = res.nieuw
+    tel = lambda v: sum(v in m.vlaggen for m in res.mutaties)
+    zet("ONGELDIGE_PRIJS", len(n.ongeldige_prijs), "onmogelijke prijs in de PDF (bijv. negatief). Navragen bij de leverancier.",
+        "onmogelijke prijzen in de PDF (bijv. negatief). Navragen bij de leverancier.")
+    zet("CONTROLEREN", tel("CONTROLEREN"), f"prijs is {k:.0f}% of meer veranderd. Controleer of dit klopt.",
+        f"prijzen zijn {k:.0f}% of meer veranderd. Controleer of dit klopt.")
+    zet("AFWIJKER", tel("AFWIJKER"), "artikel verandert anders dan de rest van zijn productlijn.",
+        "artikelen veranderen anders dan de rest van hun productlijn.")
+    zet("VERPAKKING_NIEUW", sum(a["status"] == "NIEUW" for a in res.anomalieen),
+        "nieuw geval waarin een kleine verpakking goedkoper is dan een grote.",
+        "nieuwe gevallen waarin een kleine verpakking goedkoper is dan een grote.")
+    zet("OMSCHRIJVING", tel("OMSCHRIJVING"), "artikel met een andere naam of verpakking onder hetzelfde nummer.",
+        "artikelen met een andere naam of verpakking onder hetzelfde nummer.")
+    zet("VERNUMMERD", tel("VERNUMMERD"), "artikel heeft waarschijnlijk een nieuw artikelnummer.",
+        "artikelen hebben waarschijnlijk een nieuw artikelnummer.")
+    zet("VERVALLEN", len(res.vervallen), "artikel staat niet meer in de lijst.", "artikelen staan niet meer in de lijst.")
+    if marge:
+        c = lambda st: sum(r.status == st for r in marge["regels"])
+        zet("MARGE_NEGATIEF", c("NEGATIEF"), "artikel met verkoopprijs ONDER inkoopprijs.", "artikelen met verkoopprijs ONDER inkoopprijs.")
+        zet("MARGE_LAAG", c("LAAG"), "artikel met een te lage marge.", "artikelen met een te lage marge.")
+        zet("MARGE_GEDAALD", c("GEDAALD"), "artikel waarvan de marge flink daalt door deze lijst.",
+            "artikelen waarvan de marge flink daalt door deze lijst.")
+    punten = []
+    kleur = "groen"
+    for code, tekst in signalen.items():
+        if code in b.get("rood", []):
+            kleur = "rood"
+            punten.append(("rood", tekst))
+        elif code in b.get("oranje", []):
+            kleur = "oranje" if kleur == "groen" else kleur
+            punten.append(("oranje", tekst))
+    punten.sort(key=lambda p: p[0] != "rood")
+    return kleur, punten
+
+
+STOPLICHT = {"groen": ("✓", "Geen bijzonderheden gevonden", "var(--ok)"),
+             "oranje": ("!", "Er zijn punten om even naar te kijken", "var(--warn)"),
+             "rood": ("✕", "Eerst controleren voordat je goedkeurt", "var(--crit)")}
+
+
+def marge_sectie(marge: dict) -> str:
+    rijen = [f'<tr><td><span class="flag M{r.status}">{r.status}</span></td><td>{e(r.artikelnummer)}</td><td>{e(r.naam)}</td>'
+             f'<td>{e(r.verpakking)}</td><td class="n" data-v="{r.inkoop}">{eur(r.inkoop)}</td><td class="n" data-v="{r.verkoop}">{eur(r.verkoop)}</td>'
+             f'<td class="n" data-v="{r.marge_pct}">{r.marge_pct:.1f}%</td>'
+             f'<td class="n" data-v="{r.marge_oud_pct if r.marge_oud_pct is not None else 0}">{"" if r.marge_oud_pct is None else f"{r.marge_oud_pct:.1f}%"}</td>'
+             f"<td>{e(r.toelichting)}</td></tr>" for r in marge["regels"] if r.status != "OK"]
+    extra = "".join(f'<div class="warnbox">{e(v)}</div>' for v in marge["verdacht"][:20])
+    return (f'<h2>Marge-alarm ({len(rijen)})</h2><p class="sub">{len(marge["regels"])} artikelen met marge berekend, '
+            f'{marge["niet_gevonden"]} niet in het margebestand.</p>{extra}'
+            + (tabel('marge', ['Status', 'Art.nr', 'Artikel', 'Verpakking', 'Inkoop#', 'Verkoop#', 'Marge#', 'Marge was#', 'Toelichting'], rijen)
+               if rijen else '<p>Geen marge-problemen.</p>'))
+
+
+def vergelijking_body(res, regels: dict, marge: dict | None = None) -> str:
     o, n, t = res.oud, res.nieuw, res.samenvatting["totaal"]
     gewijzigd = [m for m in res.mutaties if m.pct != 0]
     stijgers = sorted([m for m in gewijzigd if m.pct > 0], key=lambda m: -m.pct)
@@ -97,27 +165,23 @@ def html_vergelijking(res, regels: dict, uit: Path) -> Path:
     top = regels["vergelijken"]["top_n"]
     vlag = [m for m in res.mutaties if m.vlaggen]
     heeft_impact = any(m.impact is not None for m in res.mutaties)
+    KOP = MUT_KOP if heeft_impact else [k for k in MUT_KOP if not k.startswith("Impact")]
+    rij = lambda m: mut_rij(m, heeft_impact)
+    kleur, punten = beoordeel(res, regels, marge)
+    icoon, kop, kl = STOPLICHT[kleur]
 
-    stop = []
+    detail = []
     if n.ongeldige_prijs:
-        stop.append("<b>Ongeldige prijs in nieuwe lijst</b> (niet meegenomen):<br>" + "<br>".join(map(e, n.ongeldige_prijs)))
+        detail.append("<b>Onmogelijke prijs in de PDF</b> (niet meegenomen):<br>" + "<br>".join(map(e, n.ongeldige_prijs)))
     ctrl = [m for m in res.mutaties if "CONTROLEREN" in m.vlaggen]
     if ctrl:
-        stop.append(f"<b>{len(ctrl)} artikel(en) met mutatie ≥ {regels['vergelijken']['klassen']['controleren']}%</b> – handmatig controleren:<br>"
-                    + "<br>".join(f"{e(m.artikelnummer)} {e(m.naam)} {e(m.verpakking)}: {eur(m.oud)} → {eur(m.nieuw)} ({m.pct:+.1f}%)" for m in ctrl))
-    nieuw_anom = [a for a in res.anomalieen if a["status"] == "NIEUW"]
-    if nieuw_anom:
-        stop.append(f"<b>{len(nieuw_anom)} nieuwe verpakkingsanomalie(ën)</b>: kleinere verpakking goedkoper dan grotere – zie onder.")
+        detail.append("<b>Grote prijswijzigingen</b>:<br>" + "<br>".join(
+            f"{e(m.artikelnummer)} {e(m.naam)} {e(m.verpakking)}: {eur(m.oud)} → {eur(m.nieuw)} ({m.pct:+.1f}%)" for m in ctrl))
     for x in o.meldingen + n.meldingen:
-        stop.append(e(x))
+        detail.append(e(x))
 
-    tiles = [
-        (len(res.mutaties), "vergeleken artikelen"),
-        (t["gestegen"], "gestegen"), (t["gedaald"], "gedaald"), (t["gelijk"], "ongewijzigd"),
-        (f'{t["gem_pct"]:+.2f}%', "gem. mutatie (vergeleken)"),
-        (len(res.nieuwe), "nieuw in lijst"), (len(res.vervallen), "vervallen"),
-        (len(vlag), "artikelen met vlag"),
-    ]
+    tiles = [(t["gestegen"], "prijzen gestegen"), (t["gedaald"], "prijzen gedaald"), (t["gelijk"], "ongewijzigd"),
+             (len(res.nieuwe), "nieuwe artikelen"), (len(res.vervallen), "vervallen")]
     if heeft_impact:
         tiles.append((eur(t["impact"]), "impact per jaar (volumes)"))
 
@@ -127,29 +191,36 @@ def html_vergelijking(res, regels: dict, uit: Path) -> Path:
     art_rij = lambda a: (f"<tr><td>{e(a.artikelnummer)}</td><td>{e(a.naam)}</td><td>{e(a.verpakking)}</td>"
                          f'<td class="n" data-v="{a.prijs}">{eur(a.prijs)}</td></tr>')
     log_rijen = [f'<tr><td>{e(l["regel"])}</td><td class="n">{l["aantal"]}</td><td>{e(l["waarom"])}</td></tr>' for l in res.beslislog]
+    punten_html = "".join(f'<li class="p-{c}">{p}</li>' for c, p in punten)
 
-    body = f"""
-<h1>Prijslijstvergelijking – {e(n.leverancier)}</h1>
-<div class="sub">{e(o.bestand)} ({o.datum:%d-%m-%Y}, {len(o.artikelen)} art.) → {e(n.bestand)} ({n.datum:%d-%m-%Y}, {len(n.artikelen)} art.)
- · regels v{e(regels.get('versie','?'))} · gemaakt {datetime.now():%d-%m-%Y %H:%M}</div>
+    return f"""
+<div class="oordeel" style="border-color:{kl}"><div class="licht" style="background:{kl}">{icoon}</div>
+<div><div class="oordeel-kop">{kop}</div><ul class="punten">{punten_html or '<li>Alle prijzen zijn gelezen en gecontroleerd volgens de regels.</li>'}</ul></div></div>
+<div class="sub">Vorige: <b>{e(o.bestand)}</b> ({o.datum:%d-%m-%Y}, {len(o.artikelen)} art.) → nieuw: <b>{e(n.bestand)}</b> ({n.datum:%d-%m-%Y}, {len(n.artikelen)} art.)
+ · {e(n.leverancier)} · regels v{e(regels.get('versie','?'))} · {datetime.now():%d-%m-%Y %H:%M}</div>
 <div class="tiles">{''.join(f'<div class="tile"><b>{v}</b><span>{e(l)}</span></div>' for v, l in tiles)}</div>
-<h2>Eerst bekijken</h2>{''.join(f'<div class="warnbox">{s}</div>' for s in stop) or '<p>Geen blokkerende meldingen.</p>'}
-<h2>Top stijgers</h2>{tabel('stijgers', MUT_KOP, [mut_rij(m) for m in stijgers[:top]], zoek=False) if stijgers else '<p>Geen.</p>'}
-<h2>Top dalers</h2>{tabel('dalers', MUT_KOP, [mut_rij(m) for m in dalers[:top]], zoek=False) if dalers else '<p>Geen.</p>'}
-<h2>Per categorie</h2>{groep_tabel('cat', res.samenvatting['per_categorie'], 'Categorie')}
-<h2>Per verpakkingsgroep</h2>{groep_tabel('verp', res.samenvatting['per_verpakking'], 'Verpakking')}
-<h2>Per merk</h2>{groep_tabel('merk', res.samenvatting['per_merk'], 'Merk')}
-<h2>Alle artikelen met een vlag ({len(vlag)})</h2>{tabel('vlag', MUT_KOP, [mut_rij(m) for m in vlag])}
-<h2>Verpakkingsanomalieën ({len(res.anomalieen)})</h2>
-<p class="sub">Kleinere verpakking is per 100 l goedkoper dan een grotere verpakking van hetzelfde product. Kan een fout in de lijst zijn – of een inkoopkans.</p>
-{tabel('anom', ['Status', 'Product', 'Grote verpakking', 'Prijs#', 'Kleine verpakking', 'Prijs#', 'Verschil#'], anom_rijen)}
-<h2>Nieuw in assortiment ({len(res.nieuwe)})</h2>{tabel('nieuw', ['Art.nr', 'Artikel', 'Verpakking', 'Prijs#'], [art_rij(a) for a in res.nieuwe])}
-<h2>Vervallen ({len(res.vervallen)})</h2>{tabel('weg', ['Art.nr', 'Artikel', 'Verpakking', 'Laatste prijs#'], [art_rij(a) for a in res.vervallen])}
-<details><summary>Alle vergeleken artikelen ({len(res.mutaties)})</summary>{tabel('alles', MUT_KOP, [mut_rij(m) for m in res.mutaties])}</details>
-<h2>Beslislog – welke regel besliste wat</h2>{tabel('log', ['Regel', 'Aantal#', 'Waarom'], log_rijen, zoek=False)}
-{('<p class="sub">Productlijnen zonder categorie (aanvullen in regels.yaml): ' + e(', '.join(res.onbekende_families)) + '</p>') if res.onbekende_families else ''}
+{('<h2>Toelichting</h2>' + ''.join(f'<div class="warnbox">{s}</div>' for s in detail)) if detail else ''}
+{marge_sectie(marge) if marge else ''}
+<h2>Gestegen ({len(stijgers)})</h2>{tabel('stijgers', KOP, [rij(m) for m in stijgers[:top]], zoek=False) if stijgers else '<p>Geen.</p>'}
+<h2>Gedaald ({len(dalers)})</h2>{tabel('dalers', KOP, [rij(m) for m in dalers[:top]], zoek=False) if dalers else '<p>Geen.</p>'}
+<h2>Meer details</h2>
+<details><summary>Artikelen met een opmerking ({len(vlag)})</summary>{tabel('vlag', KOP, [rij(m) for m in vlag])}</details>
+<details><summary>Kleine verpakking goedkoper dan grote ({len(res.anomalieen)})</summary>
+<p class="sub">Per 100 liter is een kleinere verpakking goedkoper dan een grotere van hetzelfde product. Kan een fout zijn – of een kans.</p>
+{tabel('anom', ['Status', 'Product', 'Grote verpakking', 'Prijs#', 'Kleine verpakking', 'Prijs#', 'Verschil#'], anom_rijen)}</details>
+<details><summary>Nieuwe artikelen ({len(res.nieuwe)})</summary>{tabel('nieuw', ['Art.nr', 'Artikel', 'Verpakking', 'Prijs#'], [art_rij(a) for a in res.nieuwe])}</details>
+<details><summary>Vervallen artikelen ({len(res.vervallen)})</summary>{tabel('weg', ['Art.nr', 'Artikel', 'Verpakking', 'Laatste prijs#'], [art_rij(a) for a in res.vervallen])}</details>
+<details><summary>Per productgroep</summary>{groep_tabel('cat', res.samenvatting['per_categorie'], 'Categorie')}</details>
+<details><summary>Per verpakking</summary>{groep_tabel('verp', res.samenvatting['per_verpakking'], 'Verpakking')}</details>
+<details><summary>Alle vergeleken artikelen ({len(res.mutaties)})</summary>{tabel('alles', KOP, [rij(m) for m in res.mutaties])}</details>
+<details><summary>Hoe is dit beoordeeld? (beslislog)</summary>{tabel('log', ['Regel', 'Aantal#', 'Waarom'], log_rijen, zoek=False)}
+{('<p class="sub">Productlijnen zonder categorie: ' + e(', '.join(res.onbekende_families)) + '</p>') if res.onbekende_families else ''}</details>
 """
-    uit.write_text(pagina(f"Prijsvergelijking {n.datum:%d-%m-%Y}", body), encoding="utf-8")
+
+
+def html_vergelijking(res, regels: dict, uit: Path, marge: dict | None = None) -> Path:
+    n = res.nieuw
+    uit.write_text(pagina(f"Prijscontrole {n.datum:%d-%m-%Y}", vergelijking_body(res, regels, marge)), encoding="utf-8")
     return uit
 
 
@@ -159,7 +230,7 @@ def pagina(titel: str, body: str, extra_js: str = "") -> str:
             f'<script>{JS}{extra_js}</script></body></html>')
 
 
-def excel_vergelijking(res, uit: Path) -> Path:
+def excel_vergelijking(res, uit: Path, marge: dict | None = None) -> Path:
     wb = Workbook()
     vet = Font(bold=True)
     geel = PatternFill("solid", fgColor="FFF2CC")
@@ -195,6 +266,10 @@ def excel_vergelijking(res, uit: Path) -> Path:
     blad("Per categorie", ["Categorie", "Aantal", "Gestegen", "Gedaald", "Gelijk", "Mediaan %", "Gem %", "Min %", "Max %", "Impact"],
          [[k, s["aantal"], s["gestegen"], s["gedaald"], s["gelijk"], s["mediaan_pct"], s["gem_pct"], s["min_pct"], s["max_pct"], s["impact"]]
           for k, s in res.samenvatting["per_categorie"].items()])
+    if marge:
+        blad("Marge", ["Status", "Artikelnummer", "Artikel", "Verpakking", "Inkoop", "Verkoop", "Marge %", "Marge was %", "Toelichting"],
+             [[r.status, r.artikelnummer, r.naam, r.verpakking, r.inkoop, r.verkoop, r.marge_pct, r.marge_oud_pct, r.toelichting]
+              for r in marge["regels"]])
     blad("Beslislog", ["Regel", "Aantal", "Waarom"], [[l["regel"], l["aantal"], l["waarom"]] for l in res.beslislog])
     wb.save(uit)
     return uit

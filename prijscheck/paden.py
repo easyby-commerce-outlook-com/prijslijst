@@ -1,0 +1,38 @@
+"""Alle mappen en bestanden op één plek."""
+from __future__ import annotations
+
+import shutil
+import sys
+from pathlib import Path
+
+if getattr(sys, "frozen", False):          # losse .exe: alles naast de .exe
+    BASIS = Path(sys.executable).resolve().parent
+    MEEGELEVERD = Path(getattr(sys, "_MEIPASS", BASIS))
+else:
+    BASIS = Path(__file__).resolve().parent.parent
+    MEEGELEVERD = BASIS
+
+REGELS = BASIS / "regels.yaml"
+PRIJSLIJSTEN = BASIS / "prijslijsten"               # goedgekeurde lijsten (archief)
+WACHT = PRIJSLIJSTEN / "_te_controleren"            # geüpload, nog niet goedgekeurd
+RAPPORTEN = BASIS / "rapporten"
+GEGEVENS = BASIS / "gegevens"                       # margebestand, volumes
+INSTELLINGEN = BASIS / "instellingen.json"
+CACHE = BASIS / ".cache"
+LOGBOEK = RAPPORTEN / "logboek.csv"
+
+
+def zorg_voor_mappen() -> None:
+    for m in (PRIJSLIJSTEN, WACHT, RAPPORTEN, GEGEVENS):
+        m.mkdir(parents=True, exist_ok=True)
+    if not REGELS.exists():                         # eerste start van de .exe
+        shutil.copy(MEEGELEVERD / "regels.yaml", REGELS)
+
+
+def gegevensbestand(soort: str) -> Path | None:
+    """soort = 'marge' of 'volumes'; zoekt .xlsx of .csv in gegevens/"""
+    for ext in (".xlsx", ".csv"):
+        p = GEGEVENS / f"{soort}{ext}"
+        if p.exists():
+            return p
+    return None

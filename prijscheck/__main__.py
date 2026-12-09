@@ -1,7 +1,8 @@
 """Prijscheck – prijslijsten beoordelen.
 
 Gebruik:
-  python -m prijscheck                       vergelijk de twee nieuwste PDF's in ./prijslijsten
+  python -m prijscheck                       start het programma (venster in de browser)
+  python -m prijscheck vergelijk             vergelijk de twee nieuwste PDF's in ./prijslijsten
   python -m prijscheck vergelijk OUD NIEUW   vergelijk twee specifieke PDF's
   python -m prijscheck trend [--zoek TEKST]  trend over alle PDF's in ./prijslijsten
   python -m prijscheck controleer PDF        alleen inlezen + validatie (test na regelwijziging)
@@ -16,12 +17,14 @@ from pathlib import Path
 from . import __version__
 from .parser import lees_met_cache
 from .rapport import html_vergelijking, excel_vergelijking
-from .regels import laad_regels, laad_volumes
+from .regels import laad_regels
+from .marge import laad_tabel
 from .trend import bereken, html_trend
 from .vergelijk import vergelijk
 
-# Bij de losse .exe: regels.yaml, prijslijsten/ en rapporten/ staan naast de .exe
-BASIS = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
+from . import paden
+
+BASIS = paden.BASIS
 
 
 def lees_alle(map_: Path, regels, cache) -> list:
@@ -60,10 +63,16 @@ def main(argv=None):
     t.add_argument("--zoek", help="artikelnummer of deel van artikelnaam, bv. 'AZOLLA'")
     c = sub.add_parser("controleer")
     c.add_argument("pdf", type=Path)
+    sub.add_parser("app", help="programma starten (standaard)")
     a = ap.parse_args(argv)
+    if a.cmd in (None, "app"):
+        from .app import start
+        start(openen=not a.niet_openen)
+        return
+    paden.zorg_voor_mappen()
 
     regels = laad_regels(a.regels)
-    cache = BASIS / ".cache"
+    cache = paden.CACHE
     a.uit.mkdir(parents=True, exist_ok=True)
     print(f"Regels versie {regels.get('versie')} ({a.regels})")
 
@@ -94,7 +103,7 @@ def main(argv=None):
             if len(lijsten) < 2:
                 sys.exit("Minimaal twee prijslijsten nodig in " + str(a.map))
             oud, nieuw = lijsten[-2], lijsten[-1]
-        volumes = laad_volumes(BASIS / regels.get("volumes_bestand", "volumes.csv"))
+        volumes = laad_tabel(paden.gegevensbestand("volumes"))
         res = vergelijk(oud, nieuw, regels, volumes)
         stam = f"vergelijking_{oud.datum:%Y-%m-%d}_{nieuw.datum:%Y-%m-%d}"
         uit = html_vergelijking(res, regels, a.uit / f"{stam}.html")

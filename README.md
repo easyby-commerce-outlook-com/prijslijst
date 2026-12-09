@@ -1,78 +1,67 @@
-# Prijscheck – prijslijsten beoordelen
+# Prijscheck – prijslijsten controleren
 
-Klein, lokaal programma dat PDF-prijslijsten inleest, controleert en vergelijkt.
-Geen server, geen database, geen internet nodig. Alleen code en **regels** staan
-in versiebeheer; prijslijsten en rapporten blijven op je eigen pc.
+Klein, lokaal programma voor het controleren van nieuwe prijslijsten (PDF).
+Sleep de nieuwe PDF erin. Het programma vergelijkt hem met de vorige goedgekeurde
+lijst, geeft een stoplicht met toelichting, en een mens keurt goed of af.
 
-## Wat doet het?
+- **Voor gebruikers:** zie [`HANDLEIDING.md`](HANDLEIDING.md)
+- **Ontwerp, keuzes en guardrails:** zie [`ONTWERP.md`](ONTWERP.md)
 
-| Functie | Uitleg |
+## Wat zit erin
+
+| Altijd aan | Aan te zetten in *Instellingen* |
 |---|---|
-| **Stijgers / dalers** | Top-N op %, met oud/nieuw/Δ€/Δ% |
-| **Samenvatting** | Per categorie, verpakkingsgroep (bulk / vat / can / klein) en merk |
-| **Nieuw / vervallen** | Artikelen die erbij komen of verdwijnen |
-| **Vlaggen** | `CONTROLEREN` (≥15%), `AFWIJKER` (beweegt anders dan productfamilie), `OMSCHRIJVING` (naam/verpakking gewijzigd), `VERNUMMERD` |
-| **Verpakkingsanomalie** | Kleinere verpakking goedkoper per 100 l dan grotere: fout in de lijst of inkoopkans |
-| **Bronfouten** | Onmogelijke prijzen (bv. negatief) worden apart gemeld en niet meegenomen |
-| **Impact** *(optioneel)* | Met `volumes.csv` zie je de €-impact per jaar |
-| **Trend op aanvraag** | Index per categorie + verloop per artikel over alle PDF's in de map |
-| **Beslislog** | Per regel: hoeveel artikelen hij raakte en waarom |
-| **Excel-export** | Alle tabbladen, filterbaar |
+| Stoplicht + punten in gewone taal | **Trendanalyse** over alle goedgekeurde lijsten |
+| Gestegen / gedaald, nieuw / vervallen | **Marge-alarm** (met margebestand: Excel/CSV) |
+| Vlaggen: ≥15%, afwijker binnen productlijn, naam gewijzigd, vernummerd | **Impact in € per jaar** (met volumebestand) |
+| Onmogelijke prijzen (bv. negatief) apart gemeld | |
+| Kleine verpakking goedkoper dan grote | |
+| Goedkeuren / afkeuren + logboek (wie, wanneer) | |
+| Excel-export en afdrukken | |
 
-## Installatie (eenmalig)
+## Installeren bij de klant
 
-1. Installeer **Python 3.10+** ([python.org](https://www.python.org/downloads/), vink *Add to PATH* aan).
-2. Download of kloon deze map.
-3. Dubbelklik **`Vergelijk.bat`**. De eerste keer installeert hij zelf wat nodig is (±15 MB).
+**Aanbevolen: losse `Prijscheck.exe`** (geen Python nodig)
+1. Maak een versietag: `git tag v0.2.0 && git push --tags`. GitHub Actions bouwt `Prijscheck.exe` (tests moeten eerst slagen).
+2. Zet `Prijscheck.exe` in een eigen map, bijvoorbeeld `Documenten\Prijscheck\`. Maak een snelkoppeling op het bureaublad.
+3. Bij de eerste start maakt hij zelf `regels.yaml`, `prijslijsten\`, `rapporten\` en `gegevens\` aan.
 
-Zonder Python? Laat via GitHub een losse `prijscheck.exe` bouwen (zie `ONTWERP.md` §4).
+> Windows kan de eerste keer waarschuwen ("onbekende uitgever"). Dat komt doordat
+> de exe niet digitaal ondertekend is. Klik *Meer info → Toch uitvoeren*, of laat
+> hem ondertekenen met een code-signing-certificaat (±€200-400 per jaar).
 
-## Gebruik
+**Alternatief: met Python 3.10+.** Kopieer de map en dubbelklik `Prijscheck starten.bat`.
+De eerste keer installeert hij zelf wat nodig is.
 
-1. Zet de PDF's in de map **`prijslijsten/`**. Bestandsnaam maakt niet uit: de datum komt uit de PDF zelf.
-2. Dubbelklik:
-   - **`Vergelijk.bat`**: vergelijkt de twee nieuwste lijsten en opent het rapport in de browser
-   - **`Trend.bat`**: trend over alle lijsten (optioneel zoeken op naam of artikelnummer)
-   - **`Bijwerken.bat`**: haalt nieuwe regels/code op en draait de tests
-3. Rapporten (HTML + Excel) komen in **`rapporten/`**.
+## Regels beheren (op afstand)
 
-Opdrachtregel:
+Alle drempels en beslissingen staan in `regels.yaml`, en die staat in deze repository.
+
+1. Pas `regels.yaml` aan, verhoog `versie` en commit met een reden. CI draait de tests.
+2. Bij de klant staat onder *Instellingen → Beheer* het adres van het centrale `regels.yaml`.
+   Bij elke start haalt het programma de regels op, **test ze eerst op de huidige prijslijst**
+   en gebruikt ze alleen als dat lukt. Anders blijven de lokale regels werken.
+3. Codewijzigingen bereiken de klant via een nieuwe `Prijscheck.exe`.
+
+## Voor beheerders: opdrachtregel
 
 ```bash
-python -m prijscheck                                   # twee nieuwste vergelijken
-python -m prijscheck vergelijk oud.pdf nieuw.pdf       # twee specifieke
-python -m prijscheck trend --zoek AZOLLA               # trend voor één productlijn
-python -m prijscheck controleer nieuwe_lijst.pdf       # alleen inlezen + validatie
+python -m prijscheck                              # programma starten (venster)
+python -m prijscheck vergelijk oud.pdf nieuw.pdf  # rapport zonder venster
+python -m prijscheck controleer nieuw.pdf         # alleen inlezen + validatie (na regelwijziging)
+python -m prijscheck trend --zoek AZOLLA
+python tests/test_prijscheck.py                   # tests
 ```
 
-### Optioneel: volumes
-
-`volumes.csv` naast het programma (staat **niet** in git):
+## Mappen bij de klant
 
 ```
-artikelnummer;liters_per_jaar
-1110477;12000
-1300766;85000
+Prijscheck.exe
+regels.yaml                 regels (centraal beheerd)
+instellingen.json           aan/uit-vinkjes van de klant
+prijslijsten/               goedgekeurde PDF's (= archief, bron voor trend)
+prijslijsten/_te_controleren/  geüpload, nog niet goedgekeurd
+rapporten/                  HTML + Excel per controle, logboek.csv
+gegevens/                   marge.xlsx / volumes.xlsx (optioneel)
 ```
-
-## Regels aanpassen
-
-Alles wat een beslissing is, staat in **`regels.yaml`**: drempels, verpakkingen,
-categorieën, familie-definitie, indexmethode. Werkwijze:
-
-1. Pas `regels.yaml` aan en verhoog `versie`.
-2. Draai `python tests/test_prijscheck.py`.
-3. Commit met een korte reden (*"drempel controleren 15→10%: inkoop wil eerder signaal"*).
-
-Elk rapport toont de regelversie waarmee het gemaakt is.
-
-## Mappen
-
-```
-prijscheck/        code (parser, vergelijk, trend, rapport)
-regels.yaml        ALLE regels en drempels  ← hier pas je dingen aan
-tests/             tests met verzonnen data
-prijslijsten/      jouw PDF's              (niet in git)
-rapporten/         uitvoer                 (niet in git)
-.cache/            snel-geheugen per PDF   (niet in git, mag weg)
-```
+Niets hiervan, behalve `regels.yaml`, staat in versiebeheer.

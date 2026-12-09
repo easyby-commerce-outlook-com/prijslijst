@@ -1,7 +1,6 @@
 """Regels laden en toepassen (categorie, familie, normalisatie)."""
 from __future__ import annotations
 
-import csv
 import re
 from pathlib import Path
 
@@ -55,19 +54,3 @@ def verpakkingsgroep(vorm: str) -> str:
     if vorm in ("DS", "FLACON", "TUBE", "PATROON", "SPUITBUS", "DOOS"):
         return "Kleinverpakking"
     return "Can/blik/emmer"
-
-
-def laad_volumes(pad: Path) -> dict[str, float]:
-    """Optioneel: artikelnummer;liters_per_jaar (of komma-gescheiden)."""
-    if not pad.exists():
-        return {}
-    tekst = pad.read_text(encoding="utf-8-sig")
-    scheiding = ";" if tekst.count(";") >= tekst.count(",") else ","
-    out = {}
-    for rij in csv.reader(tekst.splitlines(), delimiter=scheiding):
-        if len(rij) >= 2 and rij[0].strip().isdigit():
-            try:
-                out[rij[0].strip()] = float(rij[1].replace(".", "").replace(",", ".")) if scheiding == ";" else float(rij[1])
-            except ValueError:
-                pass
-    return out
