@@ -1,0 +1,12 @@
+# Prijsdata en uitvoer blijven lokaal: alleen code en regels gaan in versiebeheer
+prijslijsten/*
+!prijslijsten/.gitkeep
+rapporten/*
+!rapporten/.gitkeep
+.cache/
+volumes.csv
+__pycache__/
+*.pyc
+.venv/
+dist/
+build/

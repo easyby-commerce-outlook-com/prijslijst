@@ -1,0 +1,137 @@
+# =====================================================================
+#  PRIJSCHECK – REGELS (guardrails)
+#  Dit bestand staat onder versiebeheer. Pas hier drempels en indelingen
+#  aan; de code hoeft dan niet te veranderen. Elke wijziging = 1 commit
+#  met een korte reden, zodat altijd terug te zien is waarom een regel
+#  is wat hij is.
+# =====================================================================
+versie: "2026.12.1"
+
+# ---------------------------------------------------------------------
+# 1. INLEZEN (parser)
+# ---------------------------------------------------------------------
+inlezen:
+  # Een artikelregel begint met een artikelnummer van 6-8 cijfers.
+  artikelnummer_regex: '^\d{6,8}$'
+  # Bekende verpakkingsvormen. De parser zoekt de LAATSTE verpakkingsterm
+  # vóór het €-teken; alles daarvoor is artikelnaam.
+  # KEUZE: vaste woordenlijst i.p.v. kolomposities, omdat de kolommen per
+  # pagina verschuiven en spaties tussen kolommen niet betrouwbaar zijn.
+  # Een onbekende verpakking => regel wordt NIET geraden maar gemeld.
+  verpakkingen: [VAT, CAN, DRUM, BLIK, DS, IBC, BULK, FLUIDBAG, EMMER, FLACON,
+                 TUBE, PATROON, BUS, JERRYCAN, CONTAINER, DOOS, SPUITBUS, ZAK, BIB]
+  # Prijzen buiten dit bereik (per prijseenheid) worden als leesfout gemeld.
+  prijs_min: 1.00
+  prijs_max: 10000.00
+  # Harde stop: als meer dan dit percentage van de artikelregels niet
+  # gelezen kan worden, is de lay-out vermoedelijk veranderd en stopt het
+  # programma i.p.v. een half rapport te maken.
+  max_onleesbaar_pct: 1.0
+
+# ---------------------------------------------------------------------
+# 2. VERGELIJKEN
+# ---------------------------------------------------------------------
+vergelijken:
+  # KEUZE: koppelen op artikelnummer. Naam/verpakking worden alleen
+  # gebruikt als controle (gewijzigde omschrijving) en om mogelijke
+  # vernummeringen te herkennen.
+  sleutel: artikelnummer
+
+  # Indeling van prijsmutaties (in procenten, t.o.v. oude prijs).
+  # Grenzen zijn ondergrenzen van de klasse (|Δ%| >= grens).
+  klassen:
+    gelijk: 0.0          # exact 0
+    licht: 0.01          # 0 < |Δ| < 2 %
+    normaal: 2.0         # 2 – 5 %
+    sterk: 5.0           # 5 – 15 %
+    controleren: 15.0    # >= 15 %: zo groot dat een mens moet kijken
+  # Bij |Δ%| >= controleren krijgt het artikel de vlag CONTROLEREN.
+  # KEUZE: het script beslist niet of zo'n sprong "fout" is, alleen dat
+  # hij buiten de normale bandbreedte valt.
+
+  # Afwijkers: artikel beweegt anders dan zijn productfamilie.
+  # Familie = merk + eerste productwoord (bijv. "TOTAL AZOLLA").
+  familie_woorden: 2
+  afwijker_min_familie_grootte: 4     # te kleine families geven geen betrouwbare mediaan
+  afwijker_drempel_pp: 3.0            # |Δ% artikel − mediaan Δ% familie| >= 3 procentpunt
+
+  # Vernummering: vervallen + nieuw artikel met identieke naam én verpakking
+  # wordt gemarkeerd als "mogelijk vernummerd" (en dan wél vergeleken).
+  vernummering_herkennen: true
+
+  # Top-N in het rapport
+  top_n: 25
+
+# ---------------------------------------------------------------------
+# 3. VERPAKKINGSLOGICA (sanity check prijs per 100 l)
+# ---------------------------------------------------------------------
+# Verwachting: hoe kleiner de verpakking, hoe hoger de prijs per 100 l.
+# Rang: lager getal = grotere verpakking = mag goedkoper zijn.
+# Als een kleinere verpakking GOEDKOPER is dan een grotere van hetzelfde
+# product, meldt het script een verpakkingsanomalie (prijsfout of kans).
+verpakking_rang:
+  BULK: 1
+  FLUIDBAG: 2
+  IBC: 2
+  CONTAINER: 2
+  VAT: 3
+  DRUM: 4
+  EMMER: 5
+  BLIK: 5
+  CAN: 5
+  JERRYCAN: 5
+  BIB: 5          # bag-in-box 20 l
+  BUS: 6
+  DS: 7
+  DOOS: 7
+  FLACON: 8
+  TUBE: 8
+  PATROON: 8
+  SPUITBUS: 8
+verpakking_tolerantie_pct: 0.5   # kleine afwijkingen negeren
+
+# ---------------------------------------------------------------------
+# 4. CATEGORIEËN (voor samenvattingen per productgroep)
+# ---------------------------------------------------------------------
+# Eerste match wint. Match op een woord in de artikelnaam.
+# Nieuwe productlijn in de prijslijst die nergens past => "Overig" en
+# een melding in het rapport, zodat iemand hem hier kan toevoegen.
+categorieen:
+  Motorolie personenauto: [QUARTZ, CLASSIC, EVOLUTION, RACING]
+  Motorolie zwaar transport: [RUBIA, DIEL]
+  Landbouw: [MULTAGRI, DYNATRANS, HYDRAGRI, TRACTORELF, AGRITRAITE]
+  Transmissie & automaat: [TRAXIUM, TRANSMISSION, FLUIDMATIC, RENAULTMATIC, SPEEDMATIC,
+                           ELFMATIC, TRANSELF, STAR, TRANS, BIOTRANS]
+  Hydrauliek: [AZOLLA, EQUIVIS, BIOHYDRAN, HYDRANSAFE, LHM, FLUIDE, HYDROFLO,
+               HYDRAUNYCIOL, AEROHYDRAULIC, NATERIA, VISGA]
+  Industriële tandwiel: [CARTER]
+  Vetten: [MULTIS, BIOMULTIS, CERAN, LICAL, COPAL, ALTIS, LOGREASE, SPECIS, BIOMERKAN, MARSON]
+  Food grade: [NEVASTANE]
+  Compressor & turbine: [DACNIS, PRESLIA, LUNARIA, PLANETELF]
+  Circulatie & glijbaan: [CIRKAN, DROSERA, KASSILLA]
+  Metaalbewerking: [LACTUCA, SPIRIT, VALONA, MARTOL, FOLIA, FINAVESTAN, FINATUROL, VULSOL, OSYRIS]
+  Motorfiets & 2T/4T: [MOTO, HI, HI-PERF, SCOOTER, NEPTUNA, PROSYLVA, CHAIN]
+  Warmte & isolatie: [SERIOLA, ISOVOLTINE, CALORIS, HBF]
+  Overig: []
+
+# ---------------------------------------------------------------------
+# 5. TREND
+# ---------------------------------------------------------------------
+trend:
+  # Minimaal aantal prijslijsten voordat een trend wordt berekend.
+  min_punten: 2
+  # Index per categorie: gekoppeld gemiddelde van de mutaties (basis = 100).
+  # KEUZE: gemiddelde ZONDER uitschieters (|Δ| >= vergelijken.klassen.controleren)
+  # i.p.v. mediaan. Reden: per lijst wijzigt vaak maar een klein deel van de
+  # prijzen (nov->dec: 4 van 800), dan is de mediaan altijd 0 en ziet de
+  # index niets. Uitschieters eruit, zodat één prijsfout de index niet
+  # scheeftrekt. Opties: gemiddelde_zonder_uitschieters | mediaan
+  index_methode: gemiddelde_zonder_uitschieters
+
+# ---------------------------------------------------------------------
+# 6. OPTIONEEL: VOLUMES (impactberekening)
+# ---------------------------------------------------------------------
+# Leg een bestand volumes.csv naast het programma (artikelnummer;liters_per_jaar)
+# om de €-impact per jaar van de prijswijziging te berekenen.
+# Staat NIET in versiebeheer (.gitignore): het is bedrijfsdata.
+volumes_bestand: volumes.csv
