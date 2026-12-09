@@ -17,6 +17,7 @@ import pypdfium2 as pdfium
 
 DATUM_KOP = re.compile(r"Prijslijst\s+(\d{1,2})-(\d{1,2})-(\d{2,4})", re.I)
 DATUM_BESTAND = re.compile(r"(\d{1,2})-(\d{1,2})-(\d{2,4})")
+PRIJS_TELLER = re.compile(r"€\s*-?\d[\d .]*,\d{2}")   # los van de artikelregel-logica
 EURO = re.compile(r"€\s*(-?[\d .]+,\d{2})\s*(.*)$")
 
 
@@ -44,6 +45,12 @@ class Prijslijst:
     meldingen: list[str] = field(default_factory=list)
     dubbel: list[str] = field(default_factory=list)
     ongeldige_prijs: list[str] = field(default_factory=list)
+    conflicten: list[str] = field(default_factory=list)     # zelfde artikelnummer, verschillende prijs
+    prijsregels_pdf: int = 0                                 # onafhankelijke telling van €-prijzen in de PDF
+    tweede_lezer_gelijk: int = 0                             # prijzen die de 2e PDF-lezer precies zo las
+    tweede_lezer_niet_gevonden: int = 0
+    tweede_lezer_verschil: list[str] = field(default_factory=list)
+    tweede_lezer_fout: str = ""
 
 
 def _datum(d, m, y) -> date:
@@ -68,7 +75,10 @@ def lees_pdf(pad: Path, regels: dict) -> Prijslijst:
     # KEUZE: pypdfium2 (PDF-engine van Chrome) i.p.v. pdfplumber: leest
     # overlappende/afgebroken tekst in de juiste volgorde en is lichter.
     regels_tekst: list[tuple[int, str]] = []
-    pdf = pdfium.PdfDocument(str(pad))
+    try:
+        pdf = pdfium.PdfDocument(str(pad))
+    except Exception as ex:          # beschadigd, beveiligd met wachtwoord, geen echte PDF
+        raise ValueError(f"{pad.name}: de PDF is beschadigd of beveiligd en kan niet geopend worden ({ex}).")
     try:
         for nr in range(len(pdf)):
             for r in pdf[nr].get_textpage().get_text_range().splitlines():
@@ -76,7 +86,10 @@ def lees_pdf(pad: Path, regels: dict) -> Prijslijst:
                     regels_tekst.append((nr + 1, " ".join(r.split())))
     finally:
         pdf.close()
-    return verwerk_tekst(regels_tekst, pad.name, regels)
+    lijst = verwerk_tekst(regels_tekst, pad.name, regels)
+    from .tweede_lezer import controleer        # elke prijs nog eens, met een andere PDF-lezer
+    controleer(lijst, pad)
+    return lijst
 
 
 def verwerk_tekst(regels_tekst: list[tuple[int, str]], bestandsnaam: str, regels: dict) -> Prijslijst:
@@ -144,9 +157,22 @@ def verwerk_tekst(regels_tekst: list[tuple[int, str]], bestandsnaam: str, regels
         if artnr in lijst.artikelen:
             lijst.dubbel.append(artnr)
             if lijst.artikelen[artnr].prijs != prijs:
-                lijst.meldingen.append(f"Artikel {artnr} staat dubbel met verschillende prijs; eerste gebruikt.")
+                eerste = lijst.artikelen[artnr]
+                lijst.conflicten.append(f"{artnr} {eerste.naam}: staat 2x in de PDF, met € {eerste.prijs:.2f} (p{eerste.pagina}) "
+                                        f"en € {prijs:.2f} (p{pg}). Eerste prijs gebruikt.".replace(".", ","))
             continue
         lijst.artikelen[artnr] = a
+
+    # --- Onafhankelijke controle: tel alle €-prijzen in de hele PDF-tekst en vergelijk
+    # met wat hierboven verwerkt is. Zo kan geen prijsregel stilletjes wegvallen,
+    # ook niet als hij niet met een artikelnummer begint.
+    lijst.prijsregels_pdf = sum(len(PRIJS_TELLER.findall(t)) for _, t in regels_tekst)
+    verwerkt = (len(lijst.artikelen) + len(lijst.dubbel) + len(lijst.ongeldige_prijs)
+                + sum(1 for o in lijst.onleesbaar if PRIJS_TELLER.search(o)))
+    if verwerkt != lijst.prijsregels_pdf:
+        raise ValueError(
+            f"{pad.name}: telling klopt niet. De PDF bevat {lijst.prijsregels_pdf} prijzen, het programma "
+            f"verwerkte er {verwerkt}. Gestopt, zodat er geen prijs ongezien blijft.")
 
     totaal = len(samengevoegd)
     pct = 100 * len(lijst.onleesbaar) / totaal if totaal else 100
@@ -160,17 +186,24 @@ def verwerk_tekst(regels_tekst: list[tuple[int, str]], bestandsnaam: str, regels
 
 # --- Cache: een PDF hoeft maar één keer gelezen te worden (lokaal, niet in git) ---
 def lees_met_cache(pad: Path, regels: dict, cache_dir: Path) -> Prijslijst:
-    sleutel = hashlib.sha1(pad.read_bytes() + json.dumps(regels["inlezen"], sort_keys=True).encode()).hexdigest()
+    # Sleutel = PDF + leesregels + programmaversie: na een update wordt alles opnieuw gelezen.
+    from . import __version__
+    sleutel = hashlib.sha1(pad.read_bytes() + json.dumps(regels["inlezen"], sort_keys=True).encode()
+                           + __version__.encode()).hexdigest()
     cpad = cache_dir / f"{sleutel}.json"
     if cpad.exists():
         d = json.loads(cpad.read_text(encoding="utf-8"))
         lijst = Prijslijst(d["bestand"], date.fromisoformat(d["datum"]), d["leverancier"],
                            {k: Artikel(**v) for k, v in d["artikelen"].items()},
-                           d["onleesbaar"], d["meldingen"], d["dubbel"], d["ongeldige_prijs"])
+                           d["onleesbaar"], d["meldingen"], d["dubbel"], d["ongeldige_prijs"],
+                           d["conflicten"], d["prijsregels_pdf"], d["tweede_lezer_gelijk"],
+                           d["tweede_lezer_niet_gevonden"], d["tweede_lezer_verschil"], d["tweede_lezer_fout"])
         return lijst
     lijst = lees_pdf(pad, regels)
     cache_dir.mkdir(parents=True, exist_ok=True)
     d = asdict(lijst)
     d["datum"] = lijst.datum.isoformat()
-    cpad.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    tmp = cpad.with_suffix(".tmp")                 # eerst volledig schrijven, dan pas vervangen
+    tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(cpad)
     return lijst

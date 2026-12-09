@@ -44,7 +44,7 @@ TOKEN = secrets.token_urlsafe(16)
 MAX_MB = 50
 STATUS = {"regels": "", "laatste_ping": time.time()}
 RESULTATEN: dict[str, dict] = {}       # bestandsnaam in WACHT -> analyse
-SLOT = threading.Lock()
+SLOT = threading.RLock()   # één actie tegelijk (dubbelklik, twee tabbladen)
 
 APP_CSS = """
 header{display:flex;align-items:center;gap:20px;padding:12px 24px;border-bottom:1px solid var(--grid);background:var(--surface-2)}
@@ -60,7 +60,7 @@ header a.actief{background:var(--surface-1);font-weight:600}header a:hover,heade
 .vak.over{border-color:var(--s1);background:var(--surface-2)}.vak .groot{font-size:20px;font-weight:700;margin:8px 0}
 .knop{display:inline-block;padding:11px 20px;border-radius:8px;border:1px solid var(--grid);background:var(--surface-1);color:var(--text-primary);
 font:inherit;font-weight:600;cursor:pointer;text-decoration:none;margin:4px 6px 4px 0}
-.knop:hover{background:var(--surface-2)}.knop.groen{background:var(--ok);border-color:var(--ok);color:#fff}
+.knop:disabled{opacity:.5;cursor:wait}.knop:hover{background:var(--surface-2)}.knop.groen{background:var(--ok);border-color:var(--ok);color:#fff}
 .knop.rood{background:var(--surface-1);border-color:var(--crit);color:var(--crit)}.knop.blauw{background:var(--s1);border-color:var(--s1);color:#fff}
 .melding{padding:12px 16px;border-radius:8px;margin:12px 0;border-left:5px solid var(--ok);background:var(--surface-2)}
 .melding.fout{border-color:var(--crit)}.melding.let{border-color:var(--warn)}
@@ -83,7 +83,8 @@ function uploadVak(vak,doel){
   const stuur=async f=>{if(!f)return;
     if(!f.name.toLowerCase().match(doel==='marge'||doel==='volumes'?/\\.(xlsx|csv)$/:/\\.pdf$/)){alert('Dit bestandstype wordt niet ondersteund: '+f.name);return}
     if(bezig)bezig.style.display='block';
-    const r=await post('/upload?doel='+doel,f,{'X-Bestandsnaam':encodeURIComponent(f.name)});const d=await r.json();
+    let d;try{const r=await post('/upload?doel='+doel,f,{'X-Bestandsnaam':encodeURIComponent(f.name)});d=await r.json()}
+    catch(err){d={ok:false,fout:'Geen verbinding met Prijscheck. Is het programma afgesloten? Start het opnieuw.'}}
     if(d.ok){location.href=d.url}else{if(bezig)bezig.style.display='none';toonFout(d.fout)}};
   vak.onclick=()=>inp.click();inp.onchange=()=>stuur(inp.files[0]);
   vak.ondragover=ev=>{ev.preventDefault();vak.classList.add('over')};vak.ondragleave=()=>vak.classList.remove('over');
@@ -91,49 +92,110 @@ function uploadVak(vak,doel){
 }
 function toonFout(t){const m=document.getElementById('fout');m.innerHTML=t;m.style.display='block';m.scrollIntoView({behavior:'smooth'})}
 document.querySelectorAll('.vak').forEach(v=>uploadVak(v,v.dataset.doel));
-async function actie(url,vraag){if(vraag&&!confirm(vraag))return;const r=await post(url);const d=await r.json();
-  if(d.ok)location.href=d.url;else toonFout(d.fout)}
+async function actie(url,vraag){
+  const pr=document.getElementById('proef'),keuze=document.querySelector('input[name=eigen]:checked');
+  if(pr&&!keuze){alert('Proefperiode: geef eerst aan of het resultaat klopte met je eigen controle.');pr.scrollIntoView();return}
+  if(vraag&&!confirm(vraag))return;
+  const knoppen=document.querySelectorAll('.actiebalk button,.knop');knoppen.forEach(k=>k.disabled=true);   // geen dubbelklik
+  const o=document.getElementById('opm');
+  try{const r=await post(url,JSON.stringify({opmerking:o?o.value:'',eigen:keuze?keuze.value:''}),{'Content-Type':'application/json'});const d=await r.json();
+    if(d.ok){location.href=d.url;return}toonFout(d.fout)}catch(err){toonFout('Geen verbinding met Prijscheck. Is het programma afgesloten? Start het opnieuw.')}
+  knoppen.forEach(k=>k.disabled=false)}
 async function stoppen(){if(!confirm('Prijscheck afsluiten?'))return;await post('/stop');
   document.body.innerHTML='<main><h1>Prijscheck is afgesloten</h1><p>Je kunt dit tabblad sluiten.</p></main>'}
 """
 
 
 # ----------------------------------------------------------------- helpers
+class ReferentieFout(ValueError):
+    """De vorige (goedgekeurde) prijslijst is er niet of niet leesbaar: dan NIET stilletjes
+    met een andere lijst vergelijken, maar stoppen en het zeggen."""
+
+
+def fout_log(ex: BaseException) -> None:
+    import traceback
+    try:
+        with open(paden.FOUTLOG, "a", encoding="utf-8") as f:
+            f.write(f"\n=== {datetime.now():%Y-%m-%d %H:%M:%S} · versie {__version__}\n")
+            f.write("".join(traceback.format_exception(type(ex), ex, ex.__traceback__)))
+    except OSError:
+        pass
+
+
 def regels() -> dict:
-    return laad_regels(paden.REGELS)
+    """Regels laden. Beschadigd bestand -> meegeleverde regels (en dat melden)."""
+    try:
+        r = laad_regels(paden.REGELS)
+        STATUS.pop("regels_fout", None)
+        return r
+    except Exception as ex:
+        STATUS["regels_fout"] = str(ex)
+        reserve = paden.MEEGELEVERD / "regels.yaml"
+        if reserve.resolve() != paden.REGELS.resolve():
+            return laad_regels(reserve)
+        raise
 
 
-def goedgekeurde_lijsten() -> list:
+def pdfs_in(map_: Path) -> list[Path]:
+    return sorted(p for p in map_.iterdir() if p.is_file() and p.suffix.lower() == ".pdf")
+
+
+def goedgekeurde_lijsten() -> tuple[list, list[str]]:
+    """Alle goedgekeurde lijsten (voor trend/geschiedenis) + welke niet leesbaar zijn."""
     r = regels()
-    uit = []
-    for p in sorted(paden.PRIJSLIJSTEN.glob("*.pdf")) + sorted(paden.PRIJSLIJSTEN.glob("*.PDF")):
+    uit, fouten = [], []
+    for p in pdfs_in(paden.PRIJSLIJSTEN):
         try:
             uit.append(lees_met_cache(p, r, paden.CACHE))
-        except ValueError:
-            pass
-    return sorted(uit, key=lambda l: l.datum)
+        except ValueError as ex:
+            fouten.append(f"{p.name}: {str(ex).splitlines()[0]}")
+    return sorted(uit, key=lambda l: l.datum), fouten
+
+
+def zet_huidige(naam: str) -> None:
+    tmp = paden.HUIDIGE.with_suffix(".tmp")
+    tmp.write_text(naam, encoding="utf-8")
+    tmp.replace(paden.HUIDIGE)
 
 
 def huidige():
-    l = goedgekeurde_lijsten()
-    return l[-1] if l else None
+    """De lijst waarmee vergeleken wordt staat expliciet in huidige.txt (niet 'de nieuwste die toevallig leesbaar is')."""
+    if paden.HUIDIGE.exists():
+        naam = paden.HUIDIGE.read_text(encoding="utf-8").strip()
+        pad = paden.PRIJSLIJSTEN / naam
+        if not pad.exists():
+            raise ReferentieFout(f"De vorige prijslijst ({naam}) is niet meer te vinden in de map 'prijslijsten'.")
+        try:
+            return lees_met_cache(pad, regels(), paden.CACHE)
+        except ValueError as ex:
+            raise ReferentieFout(f"De vorige prijslijst ({naam}) kan niet meer betrouwbaar gelezen worden: "
+                                 f"{str(ex).splitlines()[0]}")
+    lijsten, _ = goedgekeurde_lijsten()           # eenmalig: oudere installatie zonder huidige.txt
+    if not lijsten:
+        return None
+    zet_huidige(lijsten[-1].bestand)
+    log("vorige lijst vastgelegd", lijsten[-1].bestand)
+    return lijsten[-1]
 
 
 def wachtend() -> list[Path]:
-    return sorted(paden.WACHT.glob("*.pdf")) + sorted(paden.WACHT.glob("*.PDF"))
+    return pdfs_in(paden.WACHT)
 
 
-def log(actie: str, bestand: str, oordeel: str = "", opmerking: str = "") -> None:
+EIGEN = {"ja": "klopte", "nee": "klopte NIET", "niet": "niet zelf gecontroleerd"}
+
+
+def log(actie: str, bestand: str, oordeel: str = "", opmerking: str = "", eigen: str = "") -> None:
     nieuw = not paden.LOGBOEK.exists()
     with open(paden.LOGBOEK, "a", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f, delimiter=";")
         if nieuw:
-            w.writerow(["datum_tijd", "gebruiker", "actie", "bestand", "stoplicht", "opmerking"])
+            w.writerow(["datum_tijd", "gebruiker", "actie", "bestand", "stoplicht", "opmerking", "eigen_controle"])
         try:
             gebruiker = getpass.getuser()
         except Exception:
             gebruiker = "?"
-        w.writerow([datetime.now().strftime("%Y-%m-%d %H:%M"), gebruiker, actie, bestand, oordeel, opmerking])
+        w.writerow([datetime.now().strftime("%Y-%m-%d %H:%M"), gebruiker, actie, bestand, oordeel, opmerking, EIGEN.get(eigen, "")])
 
 
 def logboek(n=8) -> list[list[str]]:
@@ -200,8 +262,28 @@ def pagina(titel: str, inhoud: str, actief: str = "", extra_js: str = "") -> byt
             f'<title>{e(titel)} – Prijscheck</title><style>{CSS}{APP_CSS}</style></head><body class="viz-root">'
             f'<header class="geenprint"><span class="logo">Prijscheck</span><nav>{links}</nav><button onclick="stoppen()">Afsluiten</button></header>'
             f'<main><div id="fout" class="melding fout" style="display:none"></div>{inhoud}</main>'
-            f'<footer class="geenprint">Prijscheck {__version__} · regels v{e(regels().get("versie", "?"))} {e(STATUS["regels"])} · draait alleen op deze computer</footer>'
+            f'<footer class="geenprint">Prijscheck {__version__} · regels v{e(regelversie())} {e(STATUS["regels"])} · draait alleen op deze computer</footer>'
             f'<div id="tip"></div><script>{JS}{APP_JS % json.dumps(TOKEN)}{extra_js}</script></body></html>').encode("utf-8")
+
+
+def proef_vraag() -> str:
+    return ('<div id="proef" style="margin:8px 0 2px"><b>Proefperiode:</b> klopte dit resultaat met je eigen controle? '
+            + "".join(f'<label style="margin-left:12px;white-space:nowrap"><input type="radio" name="eigen" value="{k}"> {t}</label>'
+                      for k, t in (("ja", "Ja"), ("nee", "Nee"), ("niet", "Niet zelf gecontroleerd")))
+            + '</div>')
+
+
+def regelversie() -> str:
+    try:
+        return str(regels().get("versie", "?"))
+    except Exception:
+        return "? (regels niet leesbaar)"
+
+
+def foutpagina(ex) -> bytes:
+    return pagina("Fout", f'<div class="melding fout"><b>Er ging iets mis.</b><br>{e(ex)}<br><br>Er is niets goedgekeurd of veranderd. '
+                          'De details zijn opgeslagen in <i>rapporten/fouten.log</i>; stuur dat bestand naar de beheerder.</div>'
+                          '<a class="knop" href="/">Terug naar start</a>')
 
 
 def vak(doel: str, tekst: str, sub: str, accept: str = ".pdf", compact: bool = False) -> str:
@@ -221,7 +303,18 @@ def p_start(q: dict) -> bytes:
     elif "eerste" in q:
         melding = f'<div class="melding">✓ <b>{e(q["eerste"][0])}</b> is opgeslagen als vorige prijslijst.</div>'
 
-    h = huidige()
+    waarschuwing = ""
+    regelversie()                                  # eerst regels laden, dan pas status bekijken
+    if STATUS.get("regels_fout"):
+        waarschuwing = ('<div class="melding fout">Het regelbestand is beschadigd; de meegeleverde regels worden gebruikt. '
+                        'Neem contact op met de beheerder.</div>')
+    try:
+        h = huidige()
+    except ReferentieFout as ex:
+        return pagina("Start", f"""{waarschuwing}<h1>Prijslijst controleren</h1>
+<div class="melding fout"><b>Er kan nu niet vergeleken worden.</b><br>{e(ex)}<br><br>
+Het programma vergelijkt bewust niet met een andere lijst. Neem contact op met de beheerder.</div>""", "start")
+    melding = waarschuwing + melding
     if h is None:
         return pagina("Start", f"""{melding}
 <h1>Welkom bij Prijscheck</h1>
@@ -259,9 +352,14 @@ def p_resultaat(naam: str) -> bytes:
                   'Voeg het toe via <a href="/instellingen">Instellingen</a>.</div>') if a["marge_mist"] else ""
     balk = (f'<div class="actiebalk geenprint"><span class="stap">Stap 3 · Bekijken en goedkeuren</span><br>'
             f'<button class="knop groen" onclick="actie(\'/goedkeuren/{e(naam)}\',{e(json.dumps(vraag))})">✓ Goedkeuren</button>'
-            f'<button class="knop rood" onclick="actie(\'/afkeuren/{e(naam)}\',\'Prijslijst afkeuren? Het bestand wordt niet bewaard.\')">✕ Afkeuren</button>'
+            f'<button class="knop rood" onclick="actie(\'/afkeuren/{e(naam)}\',\'Prijslijst afkeuren? Er verandert niets aan de vorige lijst. Het bestand wordt apart bewaard als afgekeurd.\')">✕ Afkeuren</button>'
             f'<a class="knop" href="/bestand/{a["stam"]}.xlsx">⬇ Excel</a>'
-            f'<button class="knop" onclick="window.print()">🖨 Afdrukken</button></div>')
+            f'<button class="knop" onclick="window.print()">🖨 Afdrukken</button><br>'
+            + (proef_vraag() if laad_inst(paden.INSTELLINGEN)["proefperiode"] else "") +
+            '<input id="opm" type="text" maxlength="500" placeholder="Opmerking (optioneel), bijv. \'CAPRANO nagevraagd bij leverancier\'" '
+            'style="width:100%;max-width:640px;padding:8px 10px;margin-top:6px;border:1px solid var(--grid);border-radius:6px;'
+            'background:var(--surface-1);color:var(--text-primary)"></div>'
+            )
     return pagina("Resultaat", balk + marge_mist + vergelijking_body(a["res"], a["regels"], a["marge"]), "start")
 
 
@@ -273,6 +371,8 @@ def p_instellingen(q: dict) -> bytes:
     return pagina("Instellingen", f"""{opgeslagen}
 <h1>Instellingen</h1>
 <form class="inst" id="f"><div class="kaart"><div class="stap">Extra functies</div>
+<label><input type="checkbox" name="proefperiode" {ck('proefperiode')}>Proefperiode</label>
+<div class="uitleg">Bij goedkeuren/afkeuren vragen of het resultaat klopte met je eigen controle. De score staat bij <b>Geschiedenis</b>.</div>
 <label><input type="checkbox" name="trend" {ck('trend')}>Trendanalyse</label>
 <div class="uitleg">Toont de knop <b>Trend</b>: prijsontwikkeling over alle goedgekeurde prijslijsten.</div>
 <label><input type="checkbox" name="marge" {ck('marge')} onchange="wissel(this,'b-marge')">Marge-alarm</label>
@@ -292,11 +392,11 @@ kolom A = artikelnummer, kolom B = prijs per 100 liter (de andere kant dan de PD
 kolom A = artikelnummer, kolom B = liters per jaar.</p>
 {vak('volumes', 'Sleep het volumebestand hierheen' if not vb else 'Ander volumebestand? Sleep het hierheen', 'Excel (.xlsx) of CSV', '.xlsx,.csv', True)}</div>
 <button type="button" class="knop groen" onclick="opslaan()">Opslaan</button></div>
-<div class="kaart"><div class="stap">Beheer (alleen invullen op aanwijzing)</div>
+<details class="kaart"><summary class="stap">Beheer (alleen op aanwijzing van de beheerder)</summary>
 <label>Adres centrale regels <input type="text" name="regels_url" value="{e(i['regels_url'])}" style="width:100%" placeholder="https://…/regels.yaml"></label>
 <div class="uitleg" style="margin-left:0">Bij het opstarten worden de regels hier opgehaald en eerst getest. Lukt dat niet, dan blijven de huidige regels gewoon werken.</div>
 <button type="button" class="knop" onclick="opslaan()">Opslaan</button>
-<a class="knop" href="/map">Open map met bestanden</a></div></form>""", "inst", """
+<a class="knop" href="/map">Open map met bestanden</a></details></form>""", "inst", """
 function wissel(cb,id){document.getElementById(id).classList.toggle('verborgen',!cb.checked)}
 async function opslaan(){const f=document.getElementById('f'),d={};
 f.querySelectorAll('input,select').forEach(x=>{if(!x.name)return;d[x.name]=x.type==='checkbox'?x.checked:x.value});
@@ -305,18 +405,26 @@ if(j.ok)location.href='/instellingen?ok=1';else toonFout(j.fout)}""")
 
 
 def p_geschiedenis() -> bytes:
-    lijsten = goedgekeurde_lijsten()
+    lijsten, onleesbaar = goedgekeurde_lijsten()
     l_rijen = "".join(f"<tr><td>{datum_nl(l.datum)}</td><td>{e(l.bestand)}</td><td class='n'>{len(l.artikelen)}</td></tr>"
                       for l in reversed(lijsten))
+    alles = logboek(10000)
+    beslist = [r for r in alles if len(r) > 6 and r[6]]
+    klopte = sum(r[6] == EIGEN["ja"] for r in beslist)
+    niet = [r for r in beslist if r[6] == EIGEN["nee"]]
+    proef = (f'<div class="kaart"><div class="stap">Proefperiode</div><h3>{klopte} van {len(beslist)} controles klopten met de eigen controle</h3>'
+             + ("".join(f'<div class="melding fout">Klopte niet: {e(r[0])} · {e(r[3])} · {e(r[5])}</div>' for r in niet))
+             + '<p class="klein">Telt alleen goedgekeurde/afgekeurde lijsten waarbij dit is ingevuld. '
+               'Uitzetten kan bij Instellingen zodra er genoeg vertrouwen is.</p></div>') if beslist else ""
     g_rijen = "".join("<tr>" + "".join(f"<td>{e(c)}</td>" for c in r) + "</tr>" for r in logboek(50))
     rapporten = sorted(paden.RAPPORTEN.glob("controle_*.html"), reverse=True)[:30]
     r_rijen = "".join(f'<tr><td><a href="/bestand/{e(p.name)}" target="_blank">{e(p.stem)}</a></td>'
                       f'<td><a href="/bestand/{e(p.stem)}.xlsx">Excel</a></td></tr>' for p in rapporten)
-    return pagina("Geschiedenis", f"""<h1>Geschiedenis</h1>
+    return pagina("Geschiedenis", f"""<h1>Geschiedenis</h1>{proef}
 <div class="kaart"><div class="stap">Wie deed wat</div><table><thead><tr><th>Wanneer</th><th>Gebruiker</th><th>Actie</th><th>Bestand</th>
-<th>Stoplicht</th><th>Opmerking</th></tr></thead><tbody>{g_rijen or '<tr><td colspan=6>Nog niets.</td></tr>'}</tbody></table></div>
+<th>Stoplicht</th><th>Opmerking</th><th>Eigen controle</th></tr></thead><tbody>{g_rijen or '<tr><td colspan=7>Nog niets.</td></tr>'}</tbody></table></div>
 <div class="kaart"><div class="stap">Goedgekeurde prijslijsten</div><table><thead><tr><th>Datum</th><th>Bestand</th><th class="n">Artikelen</th></tr></thead>
-<tbody>{l_rijen}</tbody></table></div>
+<tbody>{l_rijen}</tbody></table>{''.join(f'<div class="melding fout">Niet leesbaar: {e(x)}</div>' for x in onleesbaar)}</div>
 <div class="kaart"><div class="stap">Eerdere controles</div><table><tbody>{r_rijen or '<tr><td>Nog geen.</td></tr>'}</tbody></table></div>""", "gesch")
 
 
@@ -324,7 +432,7 @@ def p_trend(q: dict) -> bytes:
     if not laad_inst(paden.INSTELLINGEN)["trend"]:
         return pagina("Trend", '<h1>Trendanalyse staat uit</h1><p>Zet hem aan via <a href="/instellingen">Instellingen</a>.</p>')
     zoek = (q.get("zoek") or [""])[0].strip() or None
-    lijsten = goedgekeurde_lijsten()
+    lijsten, _ = goedgekeurde_lijsten()
     if len(lijsten) < 2:
         return pagina("Trend", f'<h1>Trendanalyse</h1><div class="melding let">Er zijn pas {len(lijsten)} goedgekeurde prijslijst(en). '
                                'Na de volgende goedkeuring is er een trend te zien.</div>', "trend")
@@ -336,7 +444,11 @@ def p_trend(q: dict) -> bytes:
 
 # ----------------------------------------------------------------- acties
 def upload(doel: str, naam: str, data: bytes) -> dict:
-    naam = veilige_naam(naam)
+    with SLOT:
+        return _upload(doel, veilige_naam(naam), data)
+
+
+def _upload(doel: str, naam: str, data: bytes) -> dict:
     if len(data) > MAX_MB * 1024 * 1024:
         return {"ok": False, "fout": f"Bestand is groter dan {MAX_MB} MB."}
     if doel in ("marge", "volumes"):
@@ -371,6 +483,7 @@ def upload(doel: str, naam: str, data: bytes) -> dict:
         doelpad = paden.PRIJSLIJSTEN / naam
     else:
         for p in wachtend():            # maar één lijst tegelijk in behandeling
+            log("vervangen door nieuwe upload", p.name)
             p.unlink()
         with SLOT:
             RESULTATEN.clear()
@@ -378,12 +491,15 @@ def upload(doel: str, naam: str, data: bytes) -> dict:
     doelpad.write_bytes(data)
     try:
         l = lees_met_cache(doelpad, regels(), paden.CACHE)
-    except ValueError as ex:
+    except Exception as ex:                # wat er ook misgaat: bestand niet laten staan
+        if not isinstance(ex, ValueError):
+            fout_log(ex)
         doelpad.unlink(missing_ok=True)
         log("niet leesbaar", naam, opmerking=str(ex).splitlines()[0])
         return {"ok": False, "fout": "<b>Deze PDF kon niet betrouwbaar gelezen worden.</b><br>" + e(str(ex)).replace("\n", "<br>")
                 + "<br><br>Neem contact op met de beheerder; mogelijk is de opmaak van de prijslijst veranderd."}
     if doel == "eerste":
+        zet_huidige(naam)
         log("eerste prijslijst", naam, opmerking=f"{len(l.artikelen)} artikelen")
         return {"ok": True, "url": f"/?eerste={naam}"}
     try:
@@ -397,28 +513,32 @@ def upload(doel: str, naam: str, data: bytes) -> dict:
     return {"ok": True, "url": f"/resultaat/{naam}"}
 
 
-def goedkeuren(naam: str) -> dict:
-    pad = paden.WACHT / naam
-    if not pad.exists():
-        return {"ok": False, "fout": "Bestand staat niet meer klaar."}
-    a = analyseer(naam)
-    doel = paden.PRIJSLIJSTEN / naam
-    if doel.exists():
-        doel = paden.PRIJSLIJSTEN / f"{pad.stem}_{datetime.now():%H%M%S}{pad.suffix}"
-    shutil.move(str(pad), doel)
-    log("goedgekeurd", naam, a["kleur"])
+def goedkeuren(naam: str, opmerking: str = "", eigen: str = "") -> dict:
     with SLOT:
+        pad = paden.WACHT / naam
+        if not pad.exists():
+            return {"ok": True, "url": "/"}          # al afgehandeld (dubbelklik): gewoon terug naar start
+        a = analyseer(naam)
+        doel = paden.PRIJSLIJSTEN / naam
+        if doel.exists():
+            doel = paden.PRIJSLIJSTEN / f"{pad.stem}_{datetime.now():%Y%m%d%H%M%S}{pad.suffix}"
+        shutil.move(str(pad), doel)
+        zet_huidige(doel.name)
+        log("goedgekeurd", doel.name, a["kleur"], opmerking, eigen)
         RESULTATEN.clear()
-    return {"ok": True, "url": f"/?goedgekeurd={naam}"}
+        return {"ok": True, "url": f"/?goedgekeurd={doel.name}"}
 
 
-def afkeuren(naam: str) -> dict:
-    pad = paden.WACHT / naam
-    pad.unlink(missing_ok=True)
+def afkeuren(naam: str, opmerking: str = "", eigen: str = "") -> dict:
+    """Afgekeurd = niet gebruikt, maar wel bewaard (niets gaat verloren)."""
     with SLOT:
+        pad = paden.WACHT / naam
+        if not pad.exists():
+            return {"ok": True, "url": "/"}
+        shutil.move(str(pad), paden.AFGEKEURD / f"{datetime.now():%Y%m%d_%H%M%S}_{naam}")
         kleur = RESULTATEN.pop(naam, {}).get("kleur", "")
-    log("afgekeurd", naam, kleur)
-    return {"ok": True, "url": f"/?afgekeurd={naam}"}
+        log("afgekeurd", naam, kleur, opmerking, eigen)
+        return {"ok": True, "url": f"/?afgekeurd={naam}"}
 
 
 def open_map(pad: Path) -> None:
@@ -479,7 +599,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.stuur(f.read_bytes(), t, extra=ex)
             self.stuur(pagina("Niet gevonden", "<h1>Pagina niet gevonden</h1>"), code=404)
         except Exception as ex:                     # nooit een kale foutpagina
-            self.stuur(pagina("Fout", f'<div class="melding fout">Er ging iets mis: {e(ex)}</div><a class="knop" href="/">Terug</a>'), code=500)
+            fout_log(ex)
+            self.stuur(foutpagina(ex), code=500)
 
     def do_POST(self):
         # Alleen verzoeken vanuit onze eigen pagina (token) – andere websites kunnen niets doen
@@ -503,14 +624,19 @@ class Handler(BaseHTTPRequestHandler):
                 if doel not in ("eerste", "nieuw", "marge", "volumes"):
                     return self.json({"ok": False, "fout": "Onbekend doel"})
                 return self.json(upload(doel, self.headers.get("X-Bestandsnaam", "prijslijst.pdf"), data))
-            if pad.startswith("/goedkeuren/"):
-                return self.json(goedkeuren(veilige_naam(pad[len("/goedkeuren/"):])))
-            if pad.startswith("/afkeuren/"):
-                return self.json(afkeuren(veilige_naam(pad[len("/afkeuren/"):])))
+            if pad.startswith("/goedkeuren/") or pad.startswith("/afkeuren/"):
+                try:
+                    d = json.loads(data or b"{}")
+                except ValueError:
+                    d = {}
+                opm, eigen = str(d.get("opmerking", ""))[:500], str(d.get("eigen", ""))
+                if pad.startswith("/goedkeuren/"):
+                    return self.json(goedkeuren(veilige_naam(pad[len("/goedkeuren/"):]), opm, eigen))
+                return self.json(afkeuren(veilige_naam(pad[len("/afkeuren/"):]), opm, eigen))
             if pad == "/instellingen":
                 d = json.loads(data or b"{}")
                 i = laad_inst(paden.INSTELLINGEN)
-                for k in ("trend", "marge", "volume"):
+                for k in ("proefperiode", "trend", "marge", "volume"):
                     i[k] = bool(d.get(k))
                 i["lijst_is"] = "verkoop" if d.get("lijst_is") == "verkoop" else "inkoop"
                 try:
@@ -527,7 +653,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json({"ok": True})
             self.json({"ok": False, "fout": "Onbekende actie"})
         except Exception as ex:
-            self.json({"ok": False, "fout": f"Er ging iets mis: {e(ex)}"})
+            fout_log(ex)
+            self.json({"ok": False, "fout": f"Er ging iets mis: {e(ex)}<br>De details zijn opgeslagen in rapporten/fouten.log. "
+                                            "Er is niets goedgekeurd of veranderd."})
 
 
 def regels_bijwerken() -> None:

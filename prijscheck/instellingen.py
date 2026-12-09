@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 STANDAARD = {
+    "proefperiode": True,           # bij goedkeuren vragen: klopte het met je eigen controle?
     "trend": False,                 # knop 'Trend' tonen
     "marge": False,                 # marge-alarm bij elke controle
     "lijst_is": "inkoop",           # de PDF bevat onze inkoopprijs (marge-bestand = verkoopprijzen) of omgekeerd

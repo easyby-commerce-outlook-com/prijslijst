@@ -140,9 +140,14 @@ trend:
 # Het script kent het stoplicht toe; de gebruiker beslist daarna of de
 # lijst wordt goedgekeurd. Rood = eerst navragen bij leverancier.
 beoordeling:
-  rood: [ONGELDIGE_PRIJS, CONTROLEREN, MARGE_NEGATIEF]
-  oranje: [AFWIJKER, VERPAKKING_NIEUW, OMSCHRIJVING, VERNUMMERD, VERVALLEN, MARGE_LAAG, MARGE_GEDAALD]
+  rood: [LEZERS_ONEENS, ONLEESBAAR, CONFLICT, ONGELDIGE_PRIJS, CONTROLEREN, MARGE_NEGATIEF]
+  oranje: [TWEEDE_LEZER_FOUT, AFWIJKER, VERPAKKING_NIEUW, OMSCHRIJVING, VERNUMMERD, VERVALLEN, MARGE_LAAG, MARGE_GEDAALD]
   # alles wat niet in rood/oranje staat telt niet mee voor het stoplicht
+  # ONLEESBAAR = regel die het programma niet kon lezen (zelf nakijken in PDF)
+  # CONFLICT   = zelfde artikelnummer staat 2x in de PDF met verschillende prijs
+  # LEZERS_ONEENS = de twee onafhankelijke PDF-lezers lezen een andere prijs
+  # TWEEDE_LEZER_FOUT = de tweede controle kon niet draaien (minder zekerheid)
+steekproef: 5        # aantal willekeurige regels om zelf in de PDF na te kijken
 
 # ---------------------------------------------------------------------
 # 8. MARGE-ALARM (alleen als aangezet in Instellingen)

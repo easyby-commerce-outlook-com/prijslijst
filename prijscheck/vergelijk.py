@@ -25,6 +25,7 @@ class Mutatie:
     vlaggen: list[str] = field(default_factory=list)
     toelichting: list[str] = field(default_factory=list)
     oud_artikelnummer: str | None = None
+    pagina: int = 0                      # pagina in de nieuwe PDF (om zelf na te kijken)
     volume: float | None = None
     impact: float | None = None
 
@@ -140,6 +141,7 @@ def vergelijk(oud: Prijslijst, nieuw: Prijslijst, regels: dict, volumes: dict[st
         pct = 100 * (b.prijs - a.prijs) / a.prijs
         m = Mutatie(nn, b.naam, b.verpakking, categorie(b.naam, regels), familie(b.naam, regels),
                     a.prijs, b.prijs, round(b.prijs - a.prijs, 2), round(pct, 2), klasse(pct, k))
+        m.pagina = b.pagina
         if on != nn:
             m.oud_artikelnummer = on
             m.vlaggen.append("VERNUMMERD")

@@ -26,9 +26,15 @@ Of klik op **Kies bestand…** en zoek hem op.
 Onder het stoplicht staat in gewone taal wat er gevonden is. Daaronder staan de
 prijzen die gestegen of gedaald zijn. Onder **Meer details** vind je alle lijsten.
 
+**Zelf nakijken.** In het resultaat staat een *steekproef* van 5 regels met paginanummer.
+Zoek ze op in de PDF en kijk of de prijs klopt. Elke prijs is al door twee
+verschillende leesprogramma's gelezen; zo zie je het ook met eigen ogen.
+
 **4. Goedkeuren of afkeuren.**
 - **✓ Goedkeuren**: de nieuwe lijst wordt de vergelijkingslijst voor de volgende keer.
-- **✕ Afkeuren**: er verandert niets. Vraag de leverancier om een gecorrigeerde lijst.
+- **✕ Afkeuren**: er verandert niets. Vraag de leverancier om een gecorrigeerde lijst. Het bestand wordt apart bewaard.
+- In het **opmerkingveld** schrijf je kort wat je gedaan hebt, bijvoorbeeld *"CAPRANO nagevraagd, leverancier stuurt nieuwe lijst"*.
+- **Proefperiode**: de eerste keren vraagt het programma of het resultaat klopte met je eigen controle. Vul dat eerlijk in: zo zien we samen of het programma te vertrouwen is.
 
 **⬇ Excel** en **🖨 Afdrukken** gebruik je als je het resultaat wilt bewaren of doorsturen.
 

@@ -10,9 +10,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - run: pip install -r requirements.txt
+      - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: python tests/test_prijscheck.py
-  # Optioneel: losse Windows-.exe bouwen (geen Python nodig bij de gebruiker).
+      - run: python tests/test_app.py
+  # Windows-versie bouwen (geen Python nodig bij de gebruiker).
+  # KEUZE: map met Prijscheck.exe (--onedir) i.p.v. één losse exe (--onefile):
+  # start sneller en wordt minder vaak onterecht door virusscanners geblokkeerd.
   # Alleen bij een versietag, bv. git tag v0.2.0 && git push --tags
   exe:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -22,7 +25,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - run: pip install -r requirements.txt pyinstaller
-      - run: pyinstaller --onefile --noconsole --name Prijscheck --add-data "regels.yaml;." start.py
+      - run: pip install -r requirements.txt -r requirements-dev.txt pyinstaller
+      - run: python tests/test_prijscheck.py
+      - run: python tests/test_app.py
+      - run: pyinstaller --onedir --noconsole --name Prijscheck --add-data "regels.yaml;." start.py
+      - run: Copy-Item HANDLEIDING.md dist/Prijscheck/
       - uses: actions/upload-artifact@v4
-        with: {name: prijscheck-windows, path: dist/Prijscheck.exe}
+        with: {name: Prijscheck-windows, path: dist/Prijscheck}

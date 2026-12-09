@@ -15,15 +15,18 @@ else:
 REGELS = BASIS / "regels.yaml"
 PRIJSLIJSTEN = BASIS / "prijslijsten"               # goedgekeurde lijsten (archief)
 WACHT = PRIJSLIJSTEN / "_te_controleren"            # geüpload, nog niet goedgekeurd
+AFGEKEURD = PRIJSLIJSTEN / "_afgekeurd"             # afgekeurd: bewaard, niet gebruikt
+HUIDIGE = PRIJSLIJSTEN / "huidige.txt"              # naam van de lijst waarmee vergeleken wordt
 RAPPORTEN = BASIS / "rapporten"
 GEGEVENS = BASIS / "gegevens"                       # margebestand, volumes
 INSTELLINGEN = BASIS / "instellingen.json"
 CACHE = BASIS / ".cache"
 LOGBOEK = RAPPORTEN / "logboek.csv"
+FOUTLOG = RAPPORTEN / "fouten.log"
 
 
 def zorg_voor_mappen() -> None:
-    for m in (PRIJSLIJSTEN, WACHT, RAPPORTEN, GEGEVENS):
+    for m in (PRIJSLIJSTEN, WACHT, AFGEKEURD, RAPPORTEN, GEGEVENS):
         m.mkdir(parents=True, exist_ok=True)
     if not REGELS.exists():                         # eerste start van de .exe
         shutil.copy(MEEGELEVERD / "regels.yaml", REGELS)

@@ -31,6 +31,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600}.warnbox{border-left
 .scroll{max-height:520px;overflow:auto;border:1px solid var(--grid);border-radius:6px}
 .oordeel{display:flex;gap:16px;align-items:flex-start;border:2px solid;border-radius:12px;padding:16px 20px;margin:8px 0 12px}
 .licht{flex:none;width:52px;height:52px;border-radius:50%;color:#fff;font-size:28px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.volledig{margin-top:10px;font-size:13px;color:var(--text-secondary)}
 .oordeel-kop{font-size:20px;font-weight:700;margin:4px 0 6px}.punten{margin:0;padding-left:18px}.punten li{margin:3px 0}
 .flag.MNEGATIEF{border-color:var(--crit)}.flag.MLAAG,.flag.MGEDAALD{border-color:var(--warn)}
 details{border:1px solid var(--grid);border-radius:8px;padding:8px 12px}details[open] summary{margin-bottom:8px}
@@ -73,11 +74,12 @@ def mut_rij(m, impact: bool = True) -> str:
     imp = "" if not impact else (f'<td class="n" data-v="{m.impact}">{eur(m.impact)}</td>' if m.impact is not None
                                  else '<td class="n" data-v="0">–</td>')
     return (f"<tr><td>{e(m.artikelnummer)}</td><td>{e(m.naam)}</td><td>{e(m.verpakking)}</td><td>{e(m.categorie)}</td>"
+            f'<td class="n" data-v="{m.pagina}">{m.pagina}</td>'
             f'<td class="n" data-v="{m.oud}">{eur(m.oud)}</td><td class="n" data-v="{m.nieuw}">{eur(m.nieuw)}</td>'
             f'<td class="n" data-v="{m.verschil}">{eur(m.verschil)}</td>{pct(m.pct)}{imp}<td>{vl}</td></tr>')
 
 
-MUT_KOP = ["Art.nr", "Artikel", "Verpakking", "Categorie", "Oud#", "Nieuw#", "Δ €#", "Δ %#", "Impact/jr#", "Vlaggen"]
+MUT_KOP = ["Art.nr", "Artikel", "Verpakking", "Categorie", "Pag.#", "Oud#", "Nieuw#", "Δ €#", "Δ %#", "Impact/jr#", "Vlaggen"]
 
 
 def groep_tabel(id_, data: dict, label: str) -> str:
@@ -106,6 +108,14 @@ def beoordeel(res, regels: dict, marge: dict | None = None) -> tuple[str, list[t
 
     n = res.nieuw
     tel = lambda v: sum(v in m.vlaggen for m in res.mutaties)
+    zet("LEZERS_ONEENS", len(n.tweede_lezer_verschil), "prijs wordt door de twee PDF-lezers verschillend gelezen. Kijk zelf in de PDF.",
+        "prijzen worden door de twee PDF-lezers verschillend gelezen. Kijk zelf in de PDF.")
+    if n.tweede_lezer_fout:
+        signalen["TWEEDE_LEZER_FOUT"] = e(n.tweede_lezer_fout) + " De prijzen zijn wel gelezen, maar niet dubbel gecontroleerd."
+    zet("ONLEESBAAR", len(n.onleesbaar), "regel kon het programma niet lezen. Kijk deze zelf na in de PDF.",
+        "regels kon het programma niet lezen. Kijk deze zelf na in de PDF.")
+    zet("CONFLICT", len(n.conflicten), "artikelnummer staat 2x in de PDF met verschillende prijzen.",
+        "artikelnummers staan 2x in de PDF met verschillende prijzen.")
     zet("ONGELDIGE_PRIJS", len(n.ongeldige_prijs), "onmogelijke prijs in de PDF (bijv. negatief). Navragen bij de leverancier.",
         "onmogelijke prijzen in de PDF (bijv. negatief). Navragen bij de leverancier.")
     zet("CONTROLEREN", tel("CONTROLEREN"), f"prijs is {k:.0f}% of meer veranderd. Controleer of dit klopt.",
@@ -157,6 +167,26 @@ def marge_sectie(marge: dict) -> str:
                if rijen else '<p>Geen marge-problemen.</p>'))
 
 
+def steekproef(res, aantal: int) -> list:
+    """Vaste (niet toevallige) keuze: zelfde lijsten geven altijd dezelfde steekproef,
+    verspreid over de hele PDF. Bij voorkeur ongewijzigde prijzen: die ziet niemand anders na."""
+    import hashlib
+    kandidaten = sorted(res.mutaties, key=lambda m: hashlib.md5(f"{res.nieuw.datum}{m.artikelnummer}".encode()).hexdigest())
+    return sorted(kandidaten[:aantal], key=lambda m: (m.pagina, m.artikelnummer))
+
+
+def steekproef_sectie(res, regels: dict) -> str:
+    n = regels.get("steekproef", 5)
+    if not n or not res.mutaties:
+        return ""
+    rijen = "".join(f'<tr><td class="n">{m.pagina}</td><td>{e(m.artikelnummer)}</td><td>{e(m.naam)}</td><td>{e(m.verpakking)}</td>'
+                    f'<td class="n">{eur(m.nieuw)}</td><td class="n">{eur(m.oud)}</td></tr>' for m in steekproef(res, n))
+    return (f'<h2>Zelf nakijken (steekproef)</h2><p class="sub">Zoek deze {n} regels op in de nieuwe PDF. Klopt de prijs? '
+            f'Dan heeft het programma de lijst goed gelezen.</p>'
+            f'<div class="scroll"><table><thead><tr><th class="n">Pagina</th><th>Art.nr</th><th>Artikel</th><th>Verpakking</th>'
+            f'<th class="n">Prijs volgens programma</th><th class="n">Vorige prijs</th></tr></thead><tbody>{rijen}</tbody></table></div>')
+
+
 def vergelijking_body(res, regels: dict, marge: dict | None = None) -> str:
     o, n, t = res.oud, res.nieuw, res.samenvatting["totaal"]
     gewijzigd = [m for m in res.mutaties if m.pct != 0]
@@ -171,6 +201,12 @@ def vergelijking_body(res, regels: dict, marge: dict | None = None) -> str:
     icoon, kop, kl = STOPLICHT[kleur]
 
     detail = []
+    if n.tweede_lezer_verschil:
+        detail.append("<b>Twee PDF-lezers zijn het oneens – zelf nakijken</b>:<br>" + "<br>".join(map(e, n.tweede_lezer_verschil)))
+    if n.onleesbaar:
+        detail.append("<b>Niet gelezen – zelf nakijken in de PDF</b>:<br>" + "<br>".join(map(e, n.onleesbaar)))
+    if n.conflicten:
+        detail.append("<b>Dubbel artikelnummer met verschillende prijs</b>:<br>" + "<br>".join(map(e, n.conflicten)))
     if n.ongeldige_prijs:
         detail.append("<b>Onmogelijke prijs in de PDF</b> (niet meegenomen):<br>" + "<br>".join(map(e, n.ongeldige_prijs)))
     ctrl = [m for m in res.mutaties if "CONTROLEREN" in m.vlaggen]
@@ -191,11 +227,20 @@ def vergelijking_body(res, regels: dict, marge: dict | None = None) -> str:
     art_rij = lambda a: (f"<tr><td>{e(a.artikelnummer)}</td><td>{e(a.naam)}</td><td>{e(a.verpakking)}</td>"
                          f'<td class="n" data-v="{a.prijs}">{eur(a.prijs)}</td></tr>')
     log_rijen = [f'<tr><td>{e(l["regel"])}</td><td class="n">{l["aantal"]}</td><td>{e(l["waarom"])}</td></tr>' for l in res.beslislog]
+    volledig = (f'<div class="volledig">✓ Volledigheid: alle <b>{n.prijsregels_pdf}</b> prijzen in de nieuwe PDF zijn verwerkt '
+                f'({len(n.artikelen)} gelezen'
+                + (f', {len(n.ongeldige_prijs)} onmogelijk' if n.ongeldige_prijs else '')
+                + (f', {len(n.onleesbaar)} niet leesbaar' if n.onleesbaar else '')
+                + (f', {len(n.dubbel)} dubbel' if n.dubbel else '') + ').'
+                + (f'<br>✓ Dubbel gelezen: <b>{n.tweede_lezer_gelijk}</b> van {len(n.artikelen)} prijzen zijn door een tweede, '
+                   f'onafhankelijke PDF-lezer precies hetzelfde gelezen'
+                   + (f' ({n.tweede_lezer_niet_gevonden} niet dubbel te controleren)' if n.tweede_lezer_niet_gevonden else '')
+                   + '.' if not n.tweede_lezer_fout else '') + '</div>') if n.prijsregels_pdf else ""
     punten_html = "".join(f'<li class="p-{c}">{p}</li>' for c, p in punten)
 
     return f"""
 <div class="oordeel" style="border-color:{kl}"><div class="licht" style="background:{kl}">{icoon}</div>
-<div><div class="oordeel-kop">{kop}</div><ul class="punten">{punten_html or '<li>Alle prijzen zijn gelezen en gecontroleerd volgens de regels.</li>'}</ul></div></div>
+<div><div class="oordeel-kop">{kop}</div><ul class="punten">{punten_html or '<li>Alle prijzen zijn gelezen en gecontroleerd volgens de regels.</li>'}</ul>{volledig}</div></div>
 <div class="sub">Vorige: <b>{e(o.bestand)}</b> ({o.datum:%d-%m-%Y}, {len(o.artikelen)} art.) → nieuw: <b>{e(n.bestand)}</b> ({n.datum:%d-%m-%Y}, {len(n.artikelen)} art.)
  · {e(n.leverancier)} · regels v{e(regels.get('versie','?'))} · {datetime.now():%d-%m-%Y %H:%M}</div>
 <div class="tiles">{''.join(f'<div class="tile"><b>{v}</b><span>{e(l)}</span></div>' for v, l in tiles)}</div>
@@ -203,6 +248,7 @@ def vergelijking_body(res, regels: dict, marge: dict | None = None) -> str:
 {marge_sectie(marge) if marge else ''}
 <h2>Gestegen ({len(stijgers)})</h2>{tabel('stijgers', KOP, [rij(m) for m in stijgers[:top]], zoek=False) if stijgers else '<p>Geen.</p>'}
 <h2>Gedaald ({len(dalers)})</h2>{tabel('dalers', KOP, [rij(m) for m in dalers[:top]], zoek=False) if dalers else '<p>Geen.</p>'}
+{steekproef_sectie(res, regels)}
 <h2>Meer details</h2>
 <details><summary>Artikelen met een opmerking ({len(vlag)})</summary>{tabel('vlag', KOP, [rij(m) for m in vlag])}</details>
 <details><summary>Kleine verpakking goedkoper dan grote ({len(res.anomalieen)})</summary>
@@ -249,14 +295,14 @@ def excel_vergelijking(res, uit: Path, marge: dict | None = None) -> Path:
             ws.column_dimensions[get_column_letter(i)].width = 14 if i != 2 else 42
         return ws
 
-    kop = ["Artikelnummer", "Artikel", "Verpakking", "Categorie", "Familie", "Oud", "Nieuw", "Δ €", "Δ %", "Klasse",
+    kop = ["Artikelnummer", "Artikel", "Verpakking", "Pagina", "Categorie", "Familie", "Oud", "Nieuw", "Δ €", "Δ %", "Klasse",
            "Vlaggen", "Toelichting", "Volume l/jr", "Impact €/jr"]
-    ws = blad("Mutaties", kop, [[m.artikelnummer, m.naam, m.verpakking, m.categorie, m.familie, m.oud, m.nieuw, m.verschil,
+    ws = blad("Mutaties", kop, [[m.artikelnummer, m.naam, m.verpakking, m.pagina, m.categorie, m.familie, m.oud, m.nieuw, m.verschil,
                                  m.pct / 100, m.klasse, ", ".join(m.vlaggen), "; ".join(m.toelichting), m.volume, m.impact]
                                 for m in sorted(res.mutaties, key=lambda m: -abs(m.pct))], eerste=True)
     for rij in ws.iter_rows(min_row=2):
-        rij[8].number_format = "0.00%"
-        if rij[10].value:
+        rij[9].number_format = "0.00%"
+        if rij[11].value:
             for c in rij:
                 c.fill = geel
     blad("Nieuw", ["Artikelnummer", "Artikel", "Verpakking", "Prijs"], [[a.artikelnummer, a.naam, a.verpakking, a.prijs] for a in res.nieuwe])

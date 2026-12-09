@@ -1,0 +1,1 @@
+reportlab>=4.0   # alleen voor tests/test_app.py (maakt test-PDF's)

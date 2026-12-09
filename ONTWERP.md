@@ -4,7 +4,7 @@
 
 1. **Script beslist, mens beoordeelt.** Elke beslissing is een regel in `regels.yaml`, deterministisch en herhaalbaar. Dezelfde PDF's met dezelfde regels geven altijd hetzelfde rapport.
 2. **Niets verdwijnt stilletjes.** Een regel die niet gelezen kan worden, wordt gemeld. Bij te veel fouten stopt het programma in plaats van een half rapport te maken.
-3. **Licht en lokaal.** 3 pakketten (`pypdfium2`, `PyYAML`, `openpyxl`), geen server en geen database. Het rapport is één HTML-bestand dat offline werkt.
+3. **Licht en lokaal.** 4 pakketten (`pypdfium2`, `pdfminer.six`, `PyYAML`, `openpyxl`), geen server en geen database. Het rapport is één HTML-bestand dat offline werkt.
 4. **Versiebeheer voor regels, niet voor data.** Prijslijsten en rapporten staan in `.gitignore`.
 5. **De mens keurt goed.** Het script beoordeelt (stoplicht), maar een lijst wordt pas de nieuwe vergelijkingslijst na *Goedkeuren*. Dit is bewust een kleine stap vanaf het huidige handmatige controleren, geen sprong naar volledig automatisch.
 6. **Simpel voor de gebruiker.** Eén scherm, slepen, stoplicht, twee knoppen. Alles wat technisch is (regels, drempels) zit achter de schermen bij de beheerder.
@@ -118,6 +118,46 @@ PDF's in map ──► (cache) ──► trend ──► index per categorie + v
 | Index = **gekoppeld gemiddelde zonder uitschieters** (≥ controleren-grens) | Eerst met mediaan geprobeerd. Maar per maand wijzigt vaak maar een fractie van de prijzen (nov→dec: 4 van 800), dan is de mediaan altijd 0 en blijft de index plat. Uitschieters eruit, zodat één prijsfout de index niet verstoort. Instelbaar. |
 | Alleen artikelen die in beide opeenvolgende lijsten staan | Nieuwe en vervallen artikelen vertekenen de index anders. |
 
+## 3b. Betrouwbaarheid: waarom je op de uitkomst kunt vertrouwen
+
+Het doel van dit eerste project is **vertrouwen winnen**. Daarom is elke stap waarin
+iets mis kan gaan dubbel afgedekt, en ziet de gebruiker dat ook terug.
+
+**Elke prijs wordt drie keer gecontroleerd voordat hij in het resultaat komt:**
+
+| # | Controle | Wat het vangt | In het scherm |
+|---|---|---|---|
+| 1 | **Lezer 1** (pypdfium2) leest elke regel en valideert artikelnummer, verpakking en prijs | Onbekende opmaak, onmogelijke prijzen | Onleesbare regels zijn rood, met de regel erbij |
+| 2 | **Onafhankelijke telling**: alle €-bedragen in de hele PDF tellen en vergelijken met wat verwerkt is | Een prijsregel die ongezien wegvalt (bijv. zonder artikelnummer) | "Volledigheid: alle 923 prijzen verwerkt". Klopt de telling niet, dan stopt het programma |
+| 3 | **Lezer 2** (pdfminer, andere techniek, eigen code) leest alle prijzen nog eens | Een leesfout van lezer 1 | "Dubbel gelezen: 922 van 922 gelijk". Een verschil is rood |
+
+Op de twee aangeleverde lijsten: **1.723 van 1.723 prijzen** zijn door beide lezers
+identiek gelezen. Bij de ontwikkeling zijn ze ook nog met een derde programma
+(poppler/pdftotext) vergeleken, met dezelfde uitkomst.
+
+**De gebruiker kan het zelf zien:**
+- Elk rapport heeft een **steekproef** van 5 regels met paginanummer: "zoek deze op in de PDF". Zo groeit het vertrouwen door eigen waarneming en niet omdat het programma het zegt.
+- Elke prijs in het rapport heeft een **paginanummer**.
+- **Proefperiode** (standaard aan): bij elke goedkeuring geeft de medewerker aan of het resultaat klopte met de eigen controle. *Geschiedenis* toont de score, bijv. "12 van 12 controles klopten".
+
+**Wat er ook misgaat, er gaat niets verloren en er wordt nooit stilletjes iets aangenomen:**
+
+| Situatie | Gedrag |
+|---|---|
+| Beschadigde, beveiligde of verkeerde PDF (bijv. een brief) | Nette melding, niets opgeslagen |
+| Lijst met dezelfde of oudere datum | Geweigerd met uitleg |
+| Vorige lijst weg of onleesbaar | **Stopt** en zegt het. Vergelijkt nooit stilletjes met een andere lijst (vastgelegd in `huidige.txt`) |
+| Regelbestand beschadigd | Werkt door op de meegeleverde regels, met een rode melding |
+| Dubbelklik of twee tabbladen | Eén actie tegelijk. Een dubbele goedkeuring telt één keer |
+| Afgekeurde lijst | Bewaard in `prijslijsten/_afgekeurd/`, niet gebruikt |
+| Programma tussendoor afgesloten | Wachtende lijst staat bij herstart weer klaar |
+| Onverwachte fout | Nette foutpagina ("er is niets veranderd") + details in `rapporten/fouten.log` voor de beheerder |
+| Nieuwe programmaversie | Alle PDF's worden opnieuw gelezen (cache hoort bij de versie) |
+
+**Automatische tests** (draaien bij elke wijziging en vóór elke Windows-build, óók op Windows):
+- `tests/test_prijscheck.py`: inlezen, vergelijken, stoplicht, marge (10 tests).
+- `tests/test_app.py`: het programma zoals de gebruiker het gebruikt, met zelfgemaakte PDF's. Volledige route plus 12 foutscenario's, een ontbrekende prijsregel, en de twee lezers die het oneens zijn.
+
 ## 4. Versiebeheer op afstand
 
 Er zijn twee soorten wijzigingen met elk een eigen route:
@@ -155,24 +195,25 @@ AI is wel zinvol als **adviseur aan de rand**, met de regels als controle:
 Een AI-beslissing komt dus nooit direct in een prijs terecht. AI stelt voor,
 het script valideert, een mens keurt goed.
 
-## 6. Workflow: in fases van handmatig naar automatisch
+## 6. Workflow en invoering
 
-| Fase | Wat de medewerker doet | Wat automatisch gaat | Status |
-|---|---|---|---|
-| **0. Nu** | Prijslijst regel voor regel nalopen | – | huidige situatie |
-| **1. Slepen** | PDF opslaan, in Prijscheck slepen, stoplicht lezen, goedkeuren | Inlezen, vergelijken, controleren, archiveren, logboek | ✅ gebouwd |
-| **2. Extra inzicht** | Vinkje aan in Instellingen | Marge-alarm, trend, €-impact | ✅ gebouwd, staat uit |
-| **3. Map-bewaking** | Alleen beoordelen en goedkeuren | Outlook-regel / Power Automate zet PDF-bijlagen van de leverancier in `_te_controleren`. Prijscheck toont "er wacht een lijst" | volgende stap (klein) |
-| **4. Doorzetten** | Goedkeuren | Na goedkeuring prijzen klaarzetten voor import in het ERP, plus een melding naar verkoop | na keuze ERP |
-| **5. Automatisch bij groen** | Alleen rood/oranje bekijken | Groen = automatisch goedgekeurd | pas als er vertrouwen is (bijv. na 6 maanden zonder gemiste fouten) |
+**Gekozen werkwijze (fase 1):** de prijslijst komt per mail binnen, de medewerker
+slaat de PDF op en sleept hem in Prijscheck. Eén persoon keurt goed. Er is geen
+koppeling met mail of met SnelStart. Bewust: eerst laten zien dat dit simpele
+programma tijd en energie bespaart en altijd klopt.
 
-Het verschil tussen de fases zit bewust in **wie goedkeurt**, niet in de controle zelf.
-De regels zijn vanaf dag 1 hetzelfde. Zo bouw je vertrouwen op voordat je stappen automatiseert.
+**Voorstel invoering, gericht op vertrouwen:**
 
-**Open vragen voor fase 3-4:**
-- Komt de prijslijst altijd van hetzelfde mailadres en in hetzelfde formaat?
-- Welk ERP of boekhoudpakket gebruikt Van Gelder? Daar komen ook de margegegevens vandaan.
-- Wie mag goedkeuren? Eén persoon, of een vier-ogen-principe bij rood?
+| Periode | Wat | Klaar als |
+|---|---|---|
+| Week 0 | Installeren, de huidige lijst als eerste lijst inlezen, 15 minuten uitleg met `HANDLEIDING.md` | Medewerker heeft zelf één lijst gesleept |
+| Eerste 3-5 prijslijsten | **Proefperiode**: medewerker controleert óók nog op de oude manier, en vult bij goedkeuren in of het klopte. Elke keer de steekproef van 5 regels nakijken | *Geschiedenis* toont bijv. "5 van 5 klopten" |
+| Daarna | Proefperiode uit (Instellingen). Alleen rode en oranje punten nakijken. Tijd per lijst meten tegenover vroeger | Afgesproken met Van Gelder |
+| Later (optioneel) | Extra functies aanzetten (marge-alarm met export uit SnelStart, trend) of een koppeling bespreken | Pas als het vertrouwen er is |
+
+**Wat het oplevert om te meten:** tijd per prijslijst voor en na, en het aantal fouten
+in de lijst dat gevonden is (in de aangeleverde lijsten: een negatieve prijs en een
+waarschijnlijke typfout van +53%, die een handmatige controle makkelijk mist).
 
 ## 7. Bevindingen in de aangeleverde lijsten (1-11 → 2-12-2026)
 

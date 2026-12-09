@@ -11,19 +11,21 @@ lijst, geeft een stoplicht met toelichting, en een mens keurt goed of af.
 
 | Altijd aan | Aan te zetten in *Instellingen* |
 |---|---|
+| Elke prijs dubbel gelezen (2 onafhankelijke PDF-lezers) + telling | **Proefperiode** (staat standaard aan) |
 | Stoplicht + punten in gewone taal | **Trendanalyse** over alle goedgekeurde lijsten |
 | Gestegen / gedaald, nieuw / vervallen | **Marge-alarm** (met margebestand: Excel/CSV) |
 | Vlaggen: ≥15%, afwijker binnen productlijn, naam gewijzigd, vernummerd | **Impact in € per jaar** (met volumebestand) |
 | Onmogelijke prijzen (bv. negatief) apart gemeld | |
 | Kleine verpakking goedkoper dan grote | |
-| Goedkeuren / afkeuren + logboek (wie, wanneer) | |
+| Steekproef met paginanummers om zelf na te kijken | |
+| Goedkeuren / afkeuren + opmerking + logboek (wie, wanneer) | |
 | Excel-export en afdrukken | |
 
 ## Installeren bij de klant
 
-**Aanbevolen: losse `Prijscheck.exe`** (geen Python nodig)
-1. Maak een versietag: `git tag v0.2.0 && git push --tags`. GitHub Actions bouwt `Prijscheck.exe` (tests moeten eerst slagen).
-2. Zet `Prijscheck.exe` in een eigen map, bijvoorbeeld `Documenten\Prijscheck\`. Maak een snelkoppeling op het bureaublad.
+**Aanbevolen: map met `Prijscheck.exe`** (geen Python nodig)
+1. Maak een versietag: `git tag v0.3.0 && git push --tags`. GitHub Actions draait alle tests (ook op Windows) en bouwt de map `Prijscheck` met `Prijscheck.exe`, `_internal\` en de handleiding.
+2. Zet de map bijvoorbeeld in `Documenten\Prijscheck\`. Maak een snelkoppeling naar `Prijscheck.exe` op het bureaublad.
 3. Bij de eerste start maakt hij zelf `regels.yaml`, `prijslijsten\`, `rapporten\` en `gegevens\` aan.
 
 > Windows kan de eerste keer waarschuwen ("onbekende uitgever"). Dat komt doordat
@@ -50,7 +52,8 @@ python -m prijscheck                              # programma starten (venster)
 python -m prijscheck vergelijk oud.pdf nieuw.pdf  # rapport zonder venster
 python -m prijscheck controleer nieuw.pdf         # alleen inlezen + validatie (na regelwijziging)
 python -m prijscheck trend --zoek AZOLLA
-python tests/test_prijscheck.py                   # tests
+python tests/test_prijscheck.py                   # tests: logica
+pip install -r requirements-dev.txt && python tests/test_app.py   # tests: programma + foutscenario's
 ```
 
 ## Mappen bij de klant
@@ -60,8 +63,10 @@ Prijscheck.exe
 regels.yaml                 regels (centraal beheerd)
 instellingen.json           aan/uit-vinkjes van de klant
 prijslijsten/               goedgekeurde PDF's (= archief, bron voor trend)
+prijslijsten/huidige.txt    met welke lijst de volgende wordt vergeleken
 prijslijsten/_te_controleren/  geüpload, nog niet goedgekeurd
-rapporten/                  HTML + Excel per controle, logboek.csv
+prijslijsten/_afgekeurd/    afgekeurde lijsten (bewaard, niet gebruikt)
+rapporten/                  HTML + Excel per controle, logboek.csv, fouten.log
 gegevens/                   marge.xlsx / volumes.xlsx (optioneel)
 ```
 Niets hiervan, behalve `regels.yaml`, staat in versiebeheer.
