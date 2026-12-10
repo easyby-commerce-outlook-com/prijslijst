@@ -24,7 +24,7 @@ lijst, geeft een stoplicht met toelichting, en een mens keurt goed of af.
 ## Installeren bij de klant
 
 **Aanbevolen: map met `Prijscheck.exe`** (geen Python nodig)
-1. Maak een versietag: `git tag v0.3.0 && git push --tags`. GitHub Actions draait alle tests (ook op Windows) en bouwt de map `Prijscheck` met `Prijscheck.exe`, `_internal\` en de handleiding.
+1. Ga op GitHub naar **Actions → tests → Run workflow** (knop rechts) en klik op het groene **Run workflow**. Of maak een versietag: `git tag v0.3.0 && git push --tags`. GitHub Actions draait alle tests (ook op Windows) en bouwt de map `Prijscheck` met `Prijscheck.exe`, `_internal\` en de handleiding.
 2. Zet de map bijvoorbeeld in `Documenten\Prijscheck\`. Maak een snelkoppeling naar `Prijscheck.exe` op het bureaublad.
 3. Bij de eerste start maakt hij zelf `regels.yaml`, `prijslijsten\`, `rapporten\` en `gegevens\` aan.
 

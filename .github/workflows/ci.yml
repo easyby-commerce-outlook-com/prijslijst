@@ -2,7 +2,11 @@
 # Een fout in regels.yaml (bv. oplopende grenzen kloppen niet) wordt zo
 # gevangen vóórdat collega's 'Bijwerken' doen.
 name: tests
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  # Knop 'Run workflow' op het tabblad Actions: bouwt direct de Windows-versie.
+  workflow_dispatch:
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -16,9 +20,9 @@ jobs:
   # Windows-versie bouwen (geen Python nodig bij de gebruiker).
   # KEUZE: map met Prijscheck.exe (--onedir) i.p.v. één losse exe (--onefile):
   # start sneller en wordt minder vaak onterecht door virusscanners geblokkeerd.
-  # Alleen bij een versietag, bv. git tag v0.2.0 && git push --tags
+  # Bij een versietag (bv. v0.3.0) of via de knop 'Run workflow'.
   exe:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     needs: test
     runs-on: windows-latest
     steps:
