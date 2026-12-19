@@ -5,16 +5,19 @@ import shutil
 import sys
 from pathlib import Path
 
-if getattr(sys, "frozen", False) and sys.platform == "darwin":
-    # Mac-app: KEUZE: gegevens in de thuismap (~/Prijscheck), niet in de app zelf.
-    # Een .app mag niet in zichzelf schrijven (macOS zet hem vaak alleen-lezen),
-    # en zo blijven de gegevens staan als de app door een nieuwe versie wordt vervangen.
-    BASIS = Path.home() / "Prijscheck"
-    BASIS.mkdir(parents=True, exist_ok=True)
-    MEEGELEVERD = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
-elif getattr(sys, "frozen", False):        # Windows .exe: alles naast de .exe
-    BASIS = Path(sys.executable).resolve().parent
-    MEEGELEVERD = Path(getattr(sys, "_MEIPASS", BASIS))
+if getattr(sys, "frozen", False):
+    # Geïnstalleerd programma (Windows Setup of Mac-app).
+    # KEUZE: gegevens in de thuismap (~/Prijscheck, op Windows C:\Users\<naam>\Prijscheck),
+    # niet naast het programma. Zo kan een nieuwe versie het programma vervangen
+    # of verwijderen zonder prijslijsten en geschiedenis te raken, en hoeft het
+    # programma nooit in een beveiligde map (Program Files, Apps) te schrijven.
+    _PROG = Path(sys.executable).resolve().parent
+    MEEGELEVERD = Path(getattr(sys, "_MEIPASS", _PROG))
+    if (_PROG / "prijslijsten").is_dir():   # oude installatie (map naast de .exe): blijft werken
+        BASIS = _PROG
+    else:
+        BASIS = Path.home() / "Prijscheck"
+        BASIS.mkdir(parents=True, exist_ok=True)
 else:
     BASIS = Path(__file__).resolve().parent.parent
     MEEGELEVERD = BASIS

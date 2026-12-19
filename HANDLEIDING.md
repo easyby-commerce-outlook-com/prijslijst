@@ -5,18 +5,24 @@
 ## Installeren (eenmalig)
 
 **Windows**
-1. Pak `Prijscheck-windows.zip` uit in bijvoorbeeld *Documenten\Prijscheck* (niet in *Program Files*).
-2. Klik met rechts op `Prijscheck.exe` → *Kopiëren naar* → *Bureaublad (snelkoppeling maken)*.
-3. De eerste keer kan Windows waarschuwen ("Windows heeft uw pc beschermd"): klik op *Meer informatie* → *Toch uitvoeren*.
-4. Je prijslijsten en rapporten komen in dezelfde map als `Prijscheck.exe`.
+1. Open deze link en download het bestand: https://github.com/easyby-commerce-outlook-com/prijslijst/releases/latest/download/Prijscheck-Setup.exe
+2. Dubbelklik op **Prijscheck-Setup.exe**. Waarschuwt Windows ("Windows heeft uw pc beschermd")? Klik op *Meer informatie* → *Toch uitvoeren*.
+3. Klik op *Installeren*. Er komt een snelkoppeling **Prijscheck** op het bureaublad.
 
 **Mac** (met Apple-chip: M1 of nieuwer)
-1. Dubbelklik op `Prijscheck-mac.zip`. Sleep **Prijscheck** naar de map *Apps* (Programma's).
-2. Dubbelklik op Prijscheck. De eerste keer meldt de Mac dat hij de app niet kan controleren: klik op *Gereed*.
-3. Open *Systeeminstellingen* → *Privacy en beveiliging*, scrol naar beneden en klik bij Prijscheck op *Open toch*. Bevestig met je wachtwoord.
-4. Daarna start Prijscheck gewoon met een dubbelklik. Je prijslijsten en rapporten komen in de map *Prijscheck* in je thuismap.
+1. Open *Terminal* (Spotlight: ⌘ + spatie, typ *Terminal*, Enter).
+2. Plak deze regel en druk op Enter:
 
-**Nieuwe versie?** Vervang alleen het programma (Windows: `Prijscheck.exe` en de map `_internal`; Mac: de app Prijscheck). Je prijslijsten, rapporten en instellingen blijven staan.
+   `curl -fsSL https://github.com/easyby-commerce-outlook-com/prijslijst/releases/latest/download/installeer-mac.sh | bash`
+
+3. Prijscheck wordt gedownload, in *Apps* gezet en geopend. Daarna start je hem gewoon vanuit *Apps* of Launchpad.
+
+**Doorsturen naar een collega?** Stuur de link, niet het bestand: mailprogramma's weigeren programmabestanden.
+
+**Waar staan mijn gegevens?** In de map **Prijscheck** in je thuismap
+(Windows: *C:\Users\jouwnaam\Prijscheck*). Maak die map deel van je back-up.
+
+**Nieuwe versie?** Doe hetzelfde als bij het installeren. Je prijslijsten, rapporten en instellingen blijven staan.
 
 ## Starten
 

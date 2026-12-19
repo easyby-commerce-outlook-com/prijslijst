@@ -17,9 +17,11 @@ jobs:
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: python tests/test_prijscheck.py
       - run: python tests/test_app.py
-  # Windows-versie bouwen (geen Python nodig bij de gebruiker).
-  # KEUZE: map met Prijscheck.exe (--onedir) i.p.v. één losse exe (--onefile):
-  # start sneller en wordt minder vaak onterecht door virusscanners geblokkeerd.
+  # Windows-versie: één installatiebestand Prijscheck-Setup.exe.
+  # KEUZE: Setup.exe (Inno Setup) i.p.v. een map: één bestand om door te sturen,
+  # zet zelf een snelkoppeling op het bureaublad en kan netjes verwijderd worden.
+  # Binnenin: map met Prijscheck.exe (--onedir): start sneller en wordt minder vaak
+  # onterecht door virusscanners geblokkeerd dan één losse exe (--onefile).
   # Bij een versietag (bv. v0.3.0) of via de knop 'Run workflow'.
   exe:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
@@ -33,14 +35,21 @@ jobs:
       - run: python tests/test_prijscheck.py
       - run: python tests/test_app.py
       - run: pyinstaller --onedir --noconsole --name Prijscheck --add-data "regels.yaml;." start.py
-      - run: Copy-Item HANDLEIDING.md dist/Prijscheck/
+      - name: Setup.exe maken
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          $versie = (python -c "import prijscheck; print(prijscheck.__version__)")
+          & $iscc "/DVersie=$versie" installatie\prijscheck.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-Item uit\Prijscheck-Setup.exe
       - uses: actions/upload-artifact@v4
-        with: {name: Prijscheck-windows, path: dist/Prijscheck}
+        with: {name: Prijscheck-windows, path: uit/Prijscheck-Setup.exe}
   # Mac-versie (Apple-chip, M1 en nieuwer). Gegevens komen in ~/Prijscheck.
   # LSUIElement: geen Dock-icoon; het programma leeft in de browser en stopt
   # vanzelf als de browser dicht is. Daarna opnieuw (ad hoc) ondertekenen,
   # anders weigert macOS de gewijzigde app.
-  # Inpakken met ditto: een gewone artifact-zip verliest de uitvoerrechten.
+  # Inpakken met ditto: behoudt uitvoerrechten en ondertekening.
   mac:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     needs: test
@@ -56,9 +65,38 @@ jobs:
       - run: |
           plutil -insert LSUIElement -bool true dist/Prijscheck.app/Contents/Info.plist
           codesign --force --deep -s - dist/Prijscheck.app
-          codesign --verify --deep dist/Prijscheck.app
+          codesign --verify --deep --strict dist/Prijscheck.app
           mkdir -p uit
           ditto -c -k --keepParent dist/Prijscheck.app uit/Prijscheck-mac.zip
-          cp HANDLEIDING.md uit/
+          # proef: uitpakken zoals het installatiescript doet, en de app moet geldig blijven
+          mkdir proef && ditto -x -k uit/Prijscheck-mac.zip proef
+          codesign --verify --deep --strict proef/Prijscheck.app
       - uses: actions/upload-artifact@v4
-        with: {name: Prijscheck-mac, path: uit}
+        with: {name: Prijscheck-mac, path: uit/Prijscheck-mac.zip}
+  # Downloadpagina (GitHub Release) met vaste links:
+  #   .../releases/latest/download/Prijscheck-Setup.exe
+  #   .../releases/latest/download/installeer-mac.sh
+  # KEUZE: een link doorsturen i.p.v. het bestand zelf. Mailprogramma's
+  # (Outlook, Gmail) weigeren .exe-bestanden, ook in een zip.
+  # Alleen via de knop 'Run workflow', zodat jij bepaalt wanneer er een nieuwe versie uitgaat.
+  publiceer:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [exe, mac]
+    runs-on: ubuntu-latest
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {path: art, merge-multiple: true}
+      - env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          VERSIE=$(python3 -c "import prijscheck; print(prijscheck.__version__)")
+          cp installatie/installeer-mac.sh HANDLEIDING.md art/
+          ls -l art
+          if gh release view "v$VERSIE" >/dev/null 2>&1; then
+            gh release upload "v$VERSIE" art/* --clobber
+          else
+            gh release create "v$VERSIE" art/* --target "$GITHUB_SHA" --latest \
+              --title "Prijscheck $VERSIE" \
+              --notes "Windows: download en open Prijscheck-Setup.exe. Mac: zie HANDLEIDING.md (één regel in Terminal)."
+          fi

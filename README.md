@@ -23,14 +23,21 @@ lijst, geeft een stoplicht met toelichting, en een mens keurt goed of af.
 
 ## Installeren bij de klant
 
-**Aanbevolen: map met `Prijscheck.exe`** (geen Python nodig)
-1. Ga op GitHub naar **Actions → tests → Run workflow** (knop rechts) en klik op het groene **Run workflow**. Of maak een versietag: `git tag v0.3.0 && git push --tags`. GitHub Actions draait alle tests (ook op Windows) en bouwt de map `Prijscheck` met `Prijscheck.exe`, `_internal\` en de handleiding. Tegelijk wordt de Mac-versie gebouwd (`Prijscheck-mac`, voor Macs met Apple-chip); die bewaart zijn gegevens in `~/Prijscheck`.
-2. Zet de map bijvoorbeeld in `Documenten\Prijscheck\`. Maak een snelkoppeling naar `Prijscheck.exe` op het bureaublad.
-3. Bij de eerste start maakt hij zelf `regels.yaml`, `prijslijsten\`, `rapporten\` en `gegevens\` aan.
+**Aanbevolen: installatiebestand** (geen Python nodig)
+1. Ga op GitHub naar **Actions → tests → Run workflow** en klik op het groene **Run workflow**.
+   Er worden tests gedraaid, `Prijscheck-Setup.exe` (Windows) en `Prijscheck.app` (Mac, Apple-chip) gebouwd,
+   en een downloadpagina gemaakt voor de versie in `prijscheck/__init__.py`. Verhoog die bij een nieuwe versie.
+2. Vaste links om door te sturen (altijd de nieuwste versie):
+   - Windows: https://github.com/easyby-commerce-outlook-com/prijslijst/releases/latest/download/Prijscheck-Setup.exe
+   - Mac (in Terminal): `curl -fsSL https://github.com/easyby-commerce-outlook-com/prijslijst/releases/latest/download/installeer-mac.sh | bash`
+3. Gegevens (prijslijsten, rapporten, instellingen, `regels.yaml`) staan in `~/Prijscheck`, los van het programma.
+   Bijwerken of verwijderen raakt ze niet.
 
-> Windows kan de eerste keer waarschuwen ("onbekende uitgever"). Dat komt doordat
-> de exe niet digitaal ondertekend is. Klik *Meer info → Toch uitvoeren*, of laat
-> hem ondertekenen met een code-signing-certificaat (±€200-400 per jaar).
+> Windows kan de eerste keer waarschuwen ("onbekende uitgever"): *Meer info → Toch uitvoeren*.
+> Dat verdwijnt met een code-signing-certificaat (±€200-400 per jaar).
+> Een Mac blokkeert apps uit de browser die niet bij Apple zijn aangemeld; daarom installeert de Mac via Terminal.
+> Wil je dat niet: Apple-ontwikkelaarsaccount (€99/jaar) en notarisatie toevoegen aan de workflow.
+> De downloadlinks werken alleen zolang de repository openbaar is.
 
 **Alternatief: met Python 3.10+.** Kopieer de map en dubbelklik `Prijscheck starten.bat`.
 De eerste keer installeert hij zelf wat nodig is.
