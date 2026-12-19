@@ -27,7 +27,7 @@ th{cursor:pointer;user-select:none;position:sticky;top:0;background:var(--surfac
 .flag.CONTROLEREN::before{content:"⚠ "}.flag.AFWIJKER::before{content:"◆ "}
 input[type=search]{padding:6px 10px;width:320px;max-width:100%;border:1px solid var(--grid);border-radius:6px;background:var(--surface-1);color:var(--text-primary)}
 .bar{display:inline-block;height:8px;border-radius:0 4px 4px 0;vertical-align:middle}.bar.neg{border-radius:4px 0 0 4px}
-details{margin:8px 0}summary{cursor:pointer;font-weight:600}.warnbox{border-left:4px solid var(--crit);background:var(--surface-2);padding:8px 12px;margin:8px 0}
+details{margin:8px 0}summary{cursor:pointer;font-weight:600}.warnbox{border-left:4px solid var(--crit);background:var(--surface-2);padding:8px 12px;margin:8px 0}.infobox{border-left:4px solid var(--grid);padding:8px 12px;margin:8px 0;color:var(--text-secondary)}
 .scroll{max-height:520px;overflow:auto;border:1px solid var(--grid);border-radius:6px}
 .oordeel{display:flex;gap:16px;align-items:flex-start;border:2px solid;border-radius:12px;padding:16px 20px;margin:8px 0 12px}
 .licht{flex:none;width:52px;height:52px;border-radius:50%;color:#fff;font-size:28px;font-weight:700;display:flex;align-items:center;justify-content:center}
@@ -213,8 +213,8 @@ def vergelijking_body(res, regels: dict, marge: dict | None = None) -> str:
     if ctrl:
         detail.append("<b>Grote prijswijzigingen</b>:<br>" + "<br>".join(
             f"{e(m.artikelnummer)} {e(m.naam)} {e(m.verpakking)}: {eur(m.oud)} → {eur(m.nieuw)} ({m.pct:+.1f}%)" for m in ctrl))
-    for x in o.meldingen + n.meldingen:
-        detail.append(e(x))
+    # Meldingen over het inlezen zijn informatie, geen alarm: grijs, niet rood.
+    info = [e(x) for x in o.meldingen + n.meldingen]
 
     tiles = [(t["gestegen"], "prijzen gestegen"), (t["gedaald"], "prijzen gedaald"), (t["gelijk"], "ongewijzigd"),
              (len(res.nieuwe), "nieuwe artikelen"), (len(res.vervallen), "vervallen")]
@@ -244,7 +244,8 @@ def vergelijking_body(res, regels: dict, marge: dict | None = None) -> str:
 <div class="sub">Vorige: <b>{e(o.bestand)}</b> ({o.datum:%d-%m-%Y}, {len(o.artikelen)} art.) → nieuw: <b>{e(n.bestand)}</b> ({n.datum:%d-%m-%Y}, {len(n.artikelen)} art.)
  · {e(n.leverancier)} · regels v{e(regels.get('versie','?'))} · {datetime.now():%d-%m-%Y %H:%M}</div>
 <div class="tiles">{''.join(f'<div class="tile"><b>{v}</b><span>{e(l)}</span></div>' for v, l in tiles)}</div>
-{('<h2>Toelichting</h2>' + ''.join(f'<div class="warnbox">{s}</div>' for s in detail)) if detail else ''}
+{('<h2>Toelichting</h2>' + ''.join(f'<div class="warnbox">{s}</div>' for s in detail)
+   + ''.join(f'<div class="infobox">{s}</div>' for s in info)) if detail or info else ''}
 {marge_sectie(marge) if marge else ''}
 <h2>Gestegen ({len(stijgers)})</h2>{tabel('stijgers', KOP, [rij(m) for m in stijgers[:top]], zoek=False) if stijgers else '<p>Geen.</p>'}
 <h2>Gedaald ({len(dalers)})</h2>{tabel('dalers', KOP, [rij(m) for m in dalers[:top]], zoek=False) if dalers else '<p>Geen.</p>'}

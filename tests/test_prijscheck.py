@@ -37,6 +37,15 @@ def test_afgebroken_naam_wordt_samengevoegd():
     assert l.artikelen["1000005"].prijs == 1154.0
 
 
+def test_prijs_op_eigen_regel_is_info_geen_melding():
+    # PDF vanuit Excel: naam compleet, prijs als aparte tekstregel -> één info-regel
+    l = lijst(["1000010 TOTAL EQUIVIS ZS 46 VAT 208 L", "€ 381,00 100 liter",
+               "1000011 TOTAL EQUIVIS ZS 46 CAN 20 L", "€ 442,00 100 liter"])
+    assert l.artikelen["1000010"].prijs == 381.0 and l.artikelen["1000011"].prijs == 442.0
+    assert not any("afgebroken" in m for m in l.meldingen)
+    assert len(l.meldingen) == 1 and l.meldingen[0].startswith("Info: bij 2 artikelen")
+
+
 def test_negatieve_prijs_wordt_apart_gemeld():
     l = lijst(["1000001 TOTAL AZOLLA ZS 46 VAT 208 L € 386,00 100 liter"] * 1 +
               [f"10001{i:02d} TOTAL AZOLLA ZS 46 VAT 208 L € 386,00 100 liter" for i in range(99)] +

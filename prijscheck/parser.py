@@ -122,15 +122,31 @@ def verwerk_tekst(regels_tekst: list[tuple[int, str]], bestandsnaam: str, regels
 
     # --- Regels samenvoegen: een artikelnaam kan over 2 regels lopen ---
     samengevoegd: list[tuple[int, str]] = []
+    los_prijs: list[int] = []       # pagina's waar alleen de prijs op een eigen tekstregel stond
     for pg, t in regels_tekst:
         eerste = t.split()[0]
         if art_re.match(eerste):
             samengevoegd.append((pg, t))
         elif samengevoegd and "€" not in samengevoegd[-1][1] and "€" in t:
-            # vervolgregel van een afgebroken artikelnaam
             vpg, vt = samengevoegd[-1]
             samengevoegd[-1] = (vpg, f"{vt} {t}")
-            lijst.meldingen.append(f"Regel samengevoegd (afgebroken naam): {vt[:60]}… + {t[:40]}")
+            vorige = vt.split(maxsplit=1)[1] if " " in vt else ""
+            if t.lstrip().startswith("€") and verp_re.match(vorige):
+                # KEUZE: naam + verpakking zijn compleet, alleen de prijs staat in de PDF als
+                # aparte tekstregel (komt voor bij PDF's die vanuit Excel gemaakt zijn).
+                # Dat is opmaak, geen leesprobleem: niet per regel melden, wel één keer als info.
+                # De tweede lezer (op positie op de pagina) controleert de koppeling.
+                los_prijs.append(vpg)
+            else:
+                # vervolgregel van een echt afgebroken artikelnaam: per regel melden
+                lijst.meldingen.append(f"Regel samengevoegd (afgebroken naam): {vt[:60]}… + {t[:40]}")
+    if los_prijs:
+        pags = ", ".join(str(x) for x in sorted(set(los_prijs)))
+        lijst.meldingen.append(
+            f"Info: bij {len(los_prijs)} artikelen (pagina {pags}) stond de prijs in de PDF als aparte "
+            "tekstregel. Dat komt door de opmaak van de PDF (bijvoorbeeld gemaakt vanuit Excel). "
+            "De prijs is gekoppeld aan het artikel op dezelfde regel; het tweede leesprogramma "
+            "controleert dat (zie 'Dubbel gelezen').")
 
     for pg, t in samengevoegd:
         artnr, rest = t.split(maxsplit=1) if " " in t else (t, "")
