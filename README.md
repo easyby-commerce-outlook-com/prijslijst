@@ -27,9 +27,11 @@ lijst, geeft een stoplicht met toelichting, en een mens keurt goed of af.
 1. Ga op GitHub naar **Actions → tests → Run workflow** en klik op het groene **Run workflow**.
    Er worden tests gedraaid, `Prijscheck-Setup.exe` (Windows) en `Prijscheck.app` (Mac, Apple-chip) gebouwd,
    en een downloadpagina gemaakt voor de versie in `prijscheck/__init__.py`. Verhoog die bij een nieuwe versie.
-2. Vaste links om door te sturen (altijd de nieuwste versie):
-   - Windows: https://github.com/easyby-commerce-outlook-com/prijslijst/releases/latest/download/Prijscheck-Setup.exe
-   - Mac (in Terminal): `curl -fsSL https://github.com/easyby-commerce-outlook-com/prijslijst/releases/latest/download/installeer-mac.sh | bash`
+2. Installeren (altijd de nieuwste versie), één regel:
+   - Windows, in PowerShell: `irm https://github.com/easyby-commerce-outlook-com/prijslijst/releases/latest/download/installeer-windows.ps1 | iex`
+     (eigen ondertekende Python + Prijscheck, geen onondertekende exe, dus geen SmartScreen-blokkade)
+   - Mac, in Terminal: `curl -fsSL https://github.com/easyby-commerce-outlook-com/prijslijst/releases/latest/download/installeer-mac.sh | bash`
+   - `Prijscheck-Setup.exe` staat er ook, maar wordt op veel pc's geblokkeerd zolang hij niet ondertekend is.
 3. Gegevens (prijslijsten, rapporten, instellingen, `regels.yaml`) staan in `~/Prijscheck`, los van het programma.
    Bijwerken of verwijderen raakt ze niet.
 

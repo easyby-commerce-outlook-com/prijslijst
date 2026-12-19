@@ -5,9 +5,14 @@
 ## Installeren (eenmalig)
 
 **Windows**
-1. Open deze link en download het bestand: https://github.com/easyby-commerce-outlook-com/prijslijst/releases/latest/download/Prijscheck-Setup.exe
-2. Dubbelklik op **Prijscheck-Setup.exe**. Waarschuwt Windows ("Windows heeft uw pc beschermd")? Klik op *Meer informatie* → *Toch uitvoeren*.
-3. Klik op *Installeren*. Er komt een snelkoppeling **Prijscheck** op het bureaublad.
+1. Klik op Start, typ **PowerShell** en druk op Enter. Er opent een blauw of zwart venster.
+2. Plak deze regel (rechtermuisknop = plakken) en druk op Enter:
+
+   `irm https://github.com/easyby-commerce-outlook-com/prijslijst/releases/latest/download/installeer-windows.ps1 | iex`
+
+3. Wacht 1 à 2 minuten tot er **Klaar** staat. Prijscheck opent vanzelf en staat daarna op je bureaublad.
+
+   Er verschijnen geen veiligheidswaarschuwingen: er wordt alleen ondertekende software gebruikt.
 
 **Mac** (met Apple-chip: M1 of nieuwer)
 1. Open *Terminal* (Spotlight: ⌘ + spatie, typ *Terminal*, Enter).

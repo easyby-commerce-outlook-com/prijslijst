@@ -45,6 +45,20 @@ jobs:
           Get-Item uit\Prijscheck-Setup.exe
       - uses: actions/upload-artifact@v4
         with: {name: Prijscheck-windows, path: uit/Prijscheck-Setup.exe}
+      # Proef van installeer-windows.ps1 zoals een gebruiker hem draait (zonder te starten)
+      - name: Installatiescript testen
+        run: |
+          git archive --format=zip -o "$env:RUNNER_TEMP\bron.zip" HEAD
+          $env:PRIJSCHECK_BRON = "$env:RUNNER_TEMP\bron.zip"
+          $env:PRIJSCHECK_NIET_STARTEN = "1"
+          Get-Content -Raw installatie\installeer-windows.ps1 | Invoke-Expression
+          $py = "$env:LOCALAPPDATA\Prijscheck\python\python.exe"
+          (Get-AuthenticodeSignature $py).SignerCertificate.Subject
+          & $py -c "import sys; sys.path.insert(0, r'$env:LOCALAPPDATA\Prijscheck\programma'); import prijscheck.paden as p, pypdfium2, pdfminer, yaml, openpyxl; print('gegevens in', p.BASIS); assert p.BASIS.name == 'Prijscheck' and 'AppData' not in str(p.BASIS)"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (!(Test-Path "$([Environment]::GetFolderPath('Desktop'))\Prijscheck.lnk")) { throw "geen snelkoppeling" }
+          # tweede keer = bijwerken
+          Get-Content -Raw installatie\installeer-windows.ps1 | Invoke-Expression
   # Mac-versie (Apple-chip, M1 en nieuwer). Gegevens komen in ~/Prijscheck.
   # LSUIElement: geen Dock-icoon; het programma leeft in de browser en stopt
   # vanzelf als de browser dicht is. Daarna opnieuw (ad hoc) ondertekenen,
@@ -91,12 +105,13 @@ jobs:
       - env: {GH_TOKEN: "${{ github.token }}"}
         run: |
           VERSIE=$(python3 -c "import prijscheck; print(prijscheck.__version__)")
-          cp installatie/installeer-mac.sh HANDLEIDING.md art/
+          cp installatie/installeer-mac.sh installatie/installeer-windows.ps1 HANDLEIDING.md art/
+          git archive --format=zip -o art/Prijscheck-bron.zip HEAD
           ls -l art
           if gh release view "v$VERSIE" >/dev/null 2>&1; then
             gh release upload "v$VERSIE" art/* --clobber
           else
             gh release create "v$VERSIE" art/* --target "$GITHUB_SHA" --latest \
               --title "Prijscheck $VERSIE" \
-              --notes "Windows: download en open Prijscheck-Setup.exe. Mac: zie HANDLEIDING.md (één regel in Terminal)."
+              --notes "Installeren: zie HANDLEIDING.md (Windows: één regel in PowerShell, Mac: één regel in Terminal)."
           fi

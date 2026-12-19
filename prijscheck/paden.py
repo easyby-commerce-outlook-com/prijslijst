@@ -19,8 +19,14 @@ if getattr(sys, "frozen", False):
         BASIS = Path.home() / "Prijscheck"
         BASIS.mkdir(parents=True, exist_ok=True)
 else:
-    BASIS = Path(__file__).resolve().parent.parent
-    MEEGELEVERD = BASIS
+    MEEGELEVERD = Path(__file__).resolve().parent.parent
+    if (MEEGELEVERD / ".geinstalleerd").exists():
+        # Geïnstalleerd met installeer-windows.ps1: programma wordt bij elke update
+        # vervangen, dus gegevens apart in de thuismap (zie boven).
+        BASIS = Path.home() / "Prijscheck"
+        BASIS.mkdir(parents=True, exist_ok=True)
+    else:                                      # ontwikkelen / Python-versie in één map
+        BASIS = MEEGELEVERD
 
 REGELS = BASIS / "regels.yaml"
 PRIJSLIJSTEN = BASIS / "prijslijsten"               # goedgekeurde lijsten (archief)
