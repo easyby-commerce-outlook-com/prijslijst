@@ -5,7 +5,14 @@ import shutil
 import sys
 from pathlib import Path
 
-if getattr(sys, "frozen", False):          # losse .exe: alles naast de .exe
+if getattr(sys, "frozen", False) and sys.platform == "darwin":
+    # Mac-app: KEUZE: gegevens in de thuismap (~/Prijscheck), niet in de app zelf.
+    # Een .app mag niet in zichzelf schrijven (macOS zet hem vaak alleen-lezen),
+    # en zo blijven de gegevens staan als de app door een nieuwe versie wordt vervangen.
+    BASIS = Path.home() / "Prijscheck"
+    BASIS.mkdir(parents=True, exist_ok=True)
+    MEEGELEVERD = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+elif getattr(sys, "frozen", False):        # Windows .exe: alles naast de .exe
     BASIS = Path(sys.executable).resolve().parent
     MEEGELEVERD = Path(getattr(sys, "_MEIPASS", BASIS))
 else:

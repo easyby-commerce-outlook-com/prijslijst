@@ -76,7 +76,7 @@ PDF's in map ──► (cache) ──► trend ──► index per categorie + v
 | Verpakking via **vaste woordenlijst**, laatste treffer vóór het € wint | Kolomposities verschuiven per pagina en de spaties zijn onbetrouwbaar (`10W50 DS 12X1 L`). Namen kunnen een verpakkingswoord bevatten (`… 5W-40 BIB  BIB 20 LTR`), daarom wint de laatste treffer. |
 | Onbekende verpakking → **niet raden, melden** | In de test stopte het programma op `BIB` (bag-in-box): 15 regels onleesbaar. Dat is bedoeld: één regel toegevoegd aan `regels.yaml` en het werkt. |
 | Max. 1% onleesbaar, anders **stoppen** | Als de leverancier de lay-out wijzigt, wil je een foutmelding en geen rapport met gaten. |
-| Prijs buiten €1–€10.000 → **"ongeldige prijs"**, apart gemeld | Echte vondst: `1310114 TOTAL CAPRANO TDJ 15W40 BULK € -10.102,00` in de lijst van 2-12. Dat is een bronfout en geen leesfout, dus hij krijgt een eigen melding. |
+| Prijs buiten €1–€10.000 → **"ongeldige prijs"**, apart gemeld | Echte vondst in een aangeleverde lijst: een artikel met een negatieve prijs. Dat is een bronfout en geen leesfout, dus hij krijgt een eigen melding. |
 | Afgebroken naam over 2 regels → samenvoegen | Alleen als de vorige regel nog geen € had en de volgende wel. Elke samenvoeging wordt gemeld. |
 | Datum uit **PDF-kop**, bestandsnaam als controle | Bestandsnamen zijn mensenwerk (`Prijslijst__2-12-26`). Bij een verschil wint de kop en volgt een melding. |
 | Twee PDF's met dezelfde datum → stop | Dubbel opgeslagen of verkeerde versie. |
@@ -85,7 +85,7 @@ PDF's in map ──► (cache) ──► trend ──► index per categorie + v
 
 | Keuze | Waarom |
 |---|---|
-| Koppelen op **artikelnummer** | De enige unieke sleutel. Namen wijzigen soms (nov→dec: `QUARTZ 9000 5W-40` → `QUARTZ EV3R 5W-40` onder hetzelfde nummer). |
+| Koppelen op **artikelnummer** | De enige unieke sleutel. Namen wijzigen soms (in de aangeleverde lijsten kregen 4 artikelen een nieuwe naam onder hetzelfde nummer). |
 | Naam of verpakking gewijzigd → vlag `OMSCHRIJVING` | Het kan een productwissel zijn (andere spec onder hetzelfde nummer), en dat is commercieel relevant. |
 | **Vernummering**: vervallen + nieuw met identieke naam én verpakking → koppelen | Alleen bij precies één kandidaat. Bij twijfel wordt er niet gekoppeld. |
 | Klassen `licht / normaal / sterk / controleren` (2 / 5 / 15%) | Vaste grenzen, dus voorspelbaar. Het script zegt niet dat iets "fout" is, alleen dat het buiten de bandbreedte valt. |
@@ -208,7 +208,7 @@ programma tijd en energie bespaart en altijd klopt.
 |---|---|---|
 | Week 0 | Installeren, de huidige lijst als eerste lijst inlezen, 15 minuten uitleg met `HANDLEIDING.md` | Medewerker heeft zelf één lijst gesleept |
 | Eerste 3-5 prijslijsten | **Proefperiode**: medewerker controleert óók nog op de oude manier, en vult bij goedkeuren in of het klopte. Elke keer de steekproef van 5 regels nakijken | *Geschiedenis* toont bijv. "5 van 5 klopten" |
-| Daarna | Proefperiode uit (Instellingen). Alleen rode en oranje punten nakijken. Tijd per lijst meten tegenover vroeger | Afgesproken met Van Gelder |
+| Daarna | Proefperiode uit (Instellingen). Alleen rode en oranje punten nakijken. Tijd per lijst meten tegenover vroeger | Afgesproken met de klant |
 | Later (optioneel) | Extra functies aanzetten (marge-alarm met export uit SnelStart, trend) of een koppeling bespreken | Pas als het vertrouwen er is |
 
 **Wat het oplevert om te meten:** tijd per prijslijst voor en na, en het aantal fouten
@@ -219,10 +219,10 @@ waarschijnlijke typfout van +53%, die een handmatige controle makkelijk mist).
 
 Stoplicht: **rood**. Dit is wat een medewerker nu bovenaan het scherm ziet:
 
-- 800 artikelen vergeleken: **3 gestegen, 1 gedaald**, 796 gelijk. 122 nieuw (vooral ELF-assortiment), 1 vervallen.
-- ⚠ `1215706 TOTAL CAPRANO TDK 15W40 VAT 208 L`: €501 → €767 (**+53%**), terwijl de 20 L-can €539 kost. Waarschijnlijk een fout.
-- ⚠ `1187009 TOTAL ESTAR XHT 68 CAN 20 L`: +15,9%.
-- ◆ `1215721 TOTAL CARTER SH 100 CAN 20 L`: −10,2% terwijl de rest van Carter gelijk bleef.
-- ⚠ `1310114 TOTAL CAPRANO TDJ 15W40 BULK`: prijs **€ −10.102,00** (bronfout).
-- 4× `QUARTZ 9000 5W-40` hernoemd naar `QUARTZ EV3R 5W-40` onder hetzelfde artikelnummer.
+- 800 artikelen vergeleken: **3 gestegen, 1 gedaald**, 796 gelijk. 122 nieuw, 1 vervallen.
+- ⚠ Eén vat: **+53%**, terwijl de kleinere verpakking van hetzelfde product per 100 liter goedkoper werd dan het vat. Waarschijnlijk een fout.
+- ⚠ Eén artikel: +15,9%.
+- ◆ Eén artikel: −10,2% terwijl de rest van die productfamilie gelijk bleef.
+- ⚠ Eén artikel met een **negatieve prijs** (bronfout).
+- 4 artikelen hernoemd onder hetzelfde artikelnummer.
 - 53 verpakkingsanomalieën, waarvan 16 nieuw.

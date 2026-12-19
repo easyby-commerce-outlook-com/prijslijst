@@ -2,9 +2,25 @@
 
 *Voor de medewerker die prijslijsten controleert. Leestijd: 3 minuten.*
 
+## Installeren (eenmalig)
+
+**Windows**
+1. Pak `Prijscheck-windows.zip` uit in bijvoorbeeld *Documenten\Prijscheck* (niet in *Program Files*).
+2. Klik met rechts op `Prijscheck.exe` → *Kopiëren naar* → *Bureaublad (snelkoppeling maken)*.
+3. De eerste keer kan Windows waarschuwen ("Windows heeft uw pc beschermd"): klik op *Meer informatie* → *Toch uitvoeren*.
+4. Je prijslijsten en rapporten komen in dezelfde map als `Prijscheck.exe`.
+
+**Mac** (met Apple-chip: M1 of nieuwer)
+1. Dubbelklik op `Prijscheck-mac.zip`. Sleep **Prijscheck** naar de map *Apps* (Programma's).
+2. Dubbelklik op Prijscheck. De eerste keer meldt de Mac dat hij de app niet kan controleren: klik op *Gereed*.
+3. Open *Systeeminstellingen* → *Privacy en beveiliging*, scrol naar beneden en klik bij Prijscheck op *Open toch*. Bevestig met je wachtwoord.
+4. Daarna start Prijscheck gewoon met een dubbelklik. Je prijslijsten en rapporten komen in de map *Prijscheck* in je thuismap.
+
+**Nieuwe versie?** Vervang alleen het programma (Windows: `Prijscheck.exe` en de map `_internal`; Mac: de app Prijscheck). Je prijslijsten, rapporten en instellingen blijven staan.
+
 ## Starten
 
-Dubbelklik op **Prijscheck** (of *Prijscheck starten*). Het programma opent in je
+Dubbelklik op **Prijscheck**. Het programma opent in je
 internetbrowser. Er gaat niets over internet: alles blijft op deze computer.
 
 ## Een nieuwe prijslijst controleren
@@ -33,7 +49,7 @@ verschillende leesprogramma's gelezen; zo zie je het ook met eigen ogen.
 **4. Goedkeuren of afkeuren.**
 - **✓ Goedkeuren**: de nieuwe lijst wordt de vergelijkingslijst voor de volgende keer.
 - **✕ Afkeuren**: er verandert niets. Vraag de leverancier om een gecorrigeerde lijst. Het bestand wordt apart bewaard.
-- In het **opmerkingveld** schrijf je kort wat je gedaan hebt, bijvoorbeeld *"CAPRANO nagevraagd, leverancier stuurt nieuwe lijst"*.
+- In het **opmerkingveld** schrijf je kort wat je gedaan hebt, bijvoorbeeld *"Prijsstijging vat nagevraagd, leverancier stuurt nieuwe lijst"*.
 - **Proefperiode**: de eerste keren vraagt het programma of het resultaat klopte met je eigen controle. Vul dat eerlijk in: zo zien we samen of het programma te vertrouwen is.
 
 **⬇ Excel** en **🖨 Afdrukken** gebruik je als je het resultaat wilt bewaren of doorsturen.

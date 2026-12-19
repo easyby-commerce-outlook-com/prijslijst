@@ -5,7 +5,7 @@ name: tests
 on:
   push:
   pull_request:
-  # Knop 'Run workflow' op het tabblad Actions: bouwt direct de Windows-versie.
+  # Knop 'Run workflow' op het tabblad Actions: bouwt direct de Windows- en Mac-versie.
   workflow_dispatch:
 jobs:
   test:
@@ -36,3 +36,29 @@ jobs:
       - run: Copy-Item HANDLEIDING.md dist/Prijscheck/
       - uses: actions/upload-artifact@v4
         with: {name: Prijscheck-windows, path: dist/Prijscheck}
+  # Mac-versie (Apple-chip, M1 en nieuwer). Gegevens komen in ~/Prijscheck.
+  # LSUIElement: geen Dock-icoon; het programma leeft in de browser en stopt
+  # vanzelf als de browser dicht is. Daarna opnieuw (ad hoc) ondertekenen,
+  # anders weigert macOS de gewijzigde app.
+  # Inpakken met ditto: een gewone artifact-zip verliest de uitvoerrechten.
+  mac:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r requirements.txt -r requirements-dev.txt pyinstaller
+      - run: python tests/test_prijscheck.py
+      - run: python tests/test_app.py
+      - run: pyinstaller --windowed --name Prijscheck --add-data "regels.yaml:." start.py
+      - run: |
+          plutil -insert LSUIElement -bool true dist/Prijscheck.app/Contents/Info.plist
+          codesign --force --deep -s - dist/Prijscheck.app
+          codesign --verify --deep dist/Prijscheck.app
+          mkdir -p uit
+          ditto -c -k --keepParent dist/Prijscheck.app uit/Prijscheck-mac.zip
+          cp HANDLEIDING.md uit/
+      - uses: actions/upload-artifact@v4
+        with: {name: Prijscheck-mac, path: uit}
